@@ -46,6 +46,13 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - Queries are parameterized (`?`), and the model never writes free SQL.
 - Inputs are checked: shipment statuses use an allowlist, and an unknown SKU returns "not found" instead of an invented number.
 
+## Write operations (damage log)
+
+- The assistant does not write to the database directly. It only prepares a damage report that is pending approval.
+- A human must approve every creation or deletion of an entry in `damage_log`.
+- Before preparing a report, the code checks that the SKU exists and that the quantity is greater than 0.
+- The model cannot run free SQL. All writes use parameterized queries (`?`).
+
 ## Data & limitations
 
 - All data is fictional (company, products, orders, policies).
