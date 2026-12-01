@@ -53,6 +53,12 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - Before preparing a report, the code checks that the SKU exists and that the quantity is greater than 0.
 - The model cannot run free SQL. All writes use parameterized queries (`?`).
 
+## Web interface (demo)
+
+- The interface contains a chat window and a collapsible "Pending approvals" panel.
+- The bot only prepares the entry. A human then approves or rejects it with the buttons provided.
+- This is a demo only: it has no authentication, so it must not be used with real customer data.
+
 ## Data & limitations
 
 - All data is fictional (company, products, orders, policies).
@@ -66,5 +72,5 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 2. Add your Gemini API key as a Colab secret named `GEMINI_API_KEY`.
 3. Run the first four cells from top to bottom: package install, SQL tools, PDF reading/chunking/embedding, and RAG tools.
 4. The fifth cell contains the main bot with all tools.
-5. The sixth cell is a list of test questions I used to check how the model calls the tools.
+5. The sixth cell is a Gradio web interface.
 6. The last cell (optional) generates a new `.db` file. It overwrites the existing one.
