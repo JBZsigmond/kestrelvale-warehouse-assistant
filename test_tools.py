@@ -1,5 +1,5 @@
 from tools import find_product, check_stock, get_order_status, check_order, get_order_items, check_order_items
-from tools import check_shipment, get_shipment_by_status
+from tools import check_shipment, get_shipment_by_status, get_shipment_items, check_shipment_items
 result = find_product("basmati")
 matches = result["matches"]
 assert len(matches) == 1
@@ -86,3 +86,22 @@ print("test 19 OK")
 
 assert "found" not in shipment2
 print("test 20 OK")
+
+shipment3 = check_shipment_items("po-2026-0001")
+print(run_query(("SELECT COUNT(*) FROM shipment_lines WHERE shipment_id = 1")))
+assert len(shipment3["items"]) == 3
+print("test 21 OK")
+
+assert shipment3["found"] == True
+print("test 22 OK")
+
+print(type(shipment3["items"][0]["received_cases"]))
+assert type(shipment3["items"][0]["received_cases"]) == int
+print("test 23 OK")
+
+shipment4 = check_shipment_items("po-2026-9999")
+assert shipment4["found"] == False
+print("test 24 OK")
+
+assert "items" not in shipment4
+print("test 25 OK")

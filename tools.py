@@ -144,3 +144,39 @@ def check_shipment(status: str) -> dict:
     else:
         shipments = get_shipment_by_status(status)
         return {"status": status, "found": True, "shipments": shipments}
+
+def get_shipment_items(po_reference):
+    rows = run_query("""
+        SELECT sl.sku, product_name, ibs.po_reference, expected_cases, received_cases
+        FROM shipment_lines sl
+        JOIN inbound_shipments ibs ON sl.shipment_id = ibs.shipment_id
+        JOIN products p ON sl.sku = p.sku
+        WHERE ibs.po_reference = ?;
+    """, (po_reference,))
+    result = []
+    for r in rows:
+        result.append({
+            "sku": r[0],
+            "product_name": r[1],
+            "po_reference": r[2],
+            "expected_cases": r[3],
+            "received_cases": r[4]
+        })
+    return result
+
+def check_shipment_items(po_reference: str) -> dict:
+    """Use this for check items in inbound shipments by PO reference. Format starts: PO-*
+    If found is False, we dont have that shipment
+    """
+    po_reference = po_reference.upper()
+    print("check_shipment_items TOOL CALLED:", po_reference)
+    rows = run_query("""
+        SELECT COUNT(*)
+        FROM inbound_shipments
+        WHERE po_reference = ?;
+        """, (po_reference,))
+    if not rows or rows[0][0] == 0:
+        return {"po_reference": po_reference, "found": False}
+    else:
+        items = get_shipment_items(po_reference)
+        return {"po_reference": po_reference, "found": True, "items": items}
