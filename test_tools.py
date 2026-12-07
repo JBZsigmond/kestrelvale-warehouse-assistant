@@ -1,5 +1,4 @@
-from tools import find_product
-from tools import check_stock
+from tools import find_product, check_stock, get_order_status, check_order
 
 result = find_product("basmati")
 matches = result["matches"]
@@ -26,3 +25,24 @@ print("test 5 OK")
 result = check_stock("kv-a-0001") 
 assert result["found"] == True 
 print("test 6 OK")
+
+print(check_order("ord-2026-0001"))
+print(check_order("ORD-2026-9999"))
+
+order1 = check_order("ORD-2026-0001")
+order2 = check_order("ORD-2026-9999")
+order3 = check_order("ord-2026-0001")
+assert order1["found"] == True
+print("test 7 OK")
+
+assert type(order1["status"]) == str
+print("test 8 OK")
+
+assert order2["found"] == False
+print("test 9 OK")
+
+assert order3["found"] == True
+print("test 10 OK")
+
+assert order3["order_reference"] == "ORD-2026-0001"
+print("test 11 OK")
