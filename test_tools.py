@@ -1,5 +1,5 @@
 from tools import find_product, check_stock, get_order_status, check_order, get_order_items, check_order_items
-
+from tools import check_shipment, get_shipment_by_status
 result = find_product("basmati")
 matches = result["matches"]
 assert len(matches) == 1
@@ -71,3 +71,18 @@ print("test 15 OK")
 
 assert "items" not in order5 
 print("test 16 OK")
+
+shipment1 = check_shipment("received")
+assert shipment1["found"] == True
+print("test 17 OK")
+
+print(run_query("SELECT COUNT(*) FROM inbound_shipments WHERE status = 'Received'"))
+assert len(shipment1["shipments"]) == 9
+print("test 18 OK")
+
+shipment2 = check_shipment("Lost")
+assert "error" in shipment2
+print("test 19 OK")
+
+assert "found" not in shipment2
+print("test 20 OK")

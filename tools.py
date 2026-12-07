@@ -100,3 +100,47 @@ def check_order_items(order_reference: str) -> dict:
     else:
         items = get_order_items(order_reference)
         return {"order_reference": order_reference, "found": True, "items": items}
+
+ALLOWED_STATUSES = ["Expected", "Arrived", "Received"]
+
+def get_shipment_by_status(status):
+    rows = run_query("""
+        SELECT ibs.shipment_id, po_reference, supplier_name, scheduled_date, booking_slot, SUM(sl.expected_cases), SUM(sl.received_cases)
+        FROM inbound_shipments ibs
+        JOIN shipment_lines sl ON ibs.shipment_id = sl.shipment_id
+        JOIN suppliers s ON ibs.supplier_id = s.supplier_id
+        WHERE ibs.status = ?
+        GROUP BY ibs.shipment_id;
+    """, (status,))
+    result = []
+    for r in rows:
+        result.append({
+            "shipment_id": r[0],
+            "po_reference": r[1],
+            "supplier_name": r[2],
+            "scheduled_date": r[3],
+            "booking_slot": r[4],
+            "expected_cases": r[5],
+            "received_cases": r[6]
+        })
+    return result
+
+def check_shipment(status: str) -> dict:
+    """Check this when searched by inbound shipment status.
+    Arrived means arrived, but not yet unloaded, Received means already unloaded. Expected means not yet arrived.
+    If found is False, we dont have that shipment
+    """
+    status = status.strip().capitalize()
+    print("check_shipment TOOL CALLED:", status)
+    rows = run_query("""
+        SELECT COUNT(*)
+        FROM inbound_shipments
+        WHERE status = ?;
+        """, (status,))
+    if status not in ALLOWED_STATUSES:
+        return {"error": "Not a valid status", "allowed_values": ALLOWED_STATUSES}
+    if not rows or rows[0][0] == 0:
+        return {"status": status, "found": False}
+    else:
+        shipments = get_shipment_by_status(status)
+        return {"status": status, "found": True, "shipments": shipments}
