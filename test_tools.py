@@ -1,5 +1,7 @@
 from tools import find_product, check_stock, get_order_status, check_order, get_order_items, check_order_items
 from tools import check_shipment, get_shipment_by_status, get_shipment_items, check_shipment_items
+from tools import low_stock, check_low_stock 
+
 result = find_product("basmati")
 matches = result["matches"]
 assert len(matches) == 1
@@ -105,3 +107,18 @@ print("test 24 OK")
 
 assert "items" not in shipment4
 print("test 25 OK")
+
+print(len(check_low_stock(100000)["items"]))
+print(run_query("SELECT COUNT(*) FROM (SELECT sku FROM inventory GROUP BY sku)"))
+
+assert check_low_stock(100000)["found"] == True
+print("test 26 OK")
+
+assert len(check_low_stock(100000)["items"]) == 60
+print("test 27 OK")
+
+assert check_low_stock(100000)["items"][0]["quantity_cases"] <= check_low_stock(100000)["items"][1]["quantity_cases"]
+print("test 28 OK")
+
+assert check_low_stock(1)["found"] == False
+print("test 29 OK")

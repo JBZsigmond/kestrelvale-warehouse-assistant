@@ -180,3 +180,25 @@ def check_shipment_items(po_reference: str) -> dict:
     else:
         items = get_shipment_items(po_reference)
         return {"po_reference": po_reference, "found": True, "items": items}
+
+def low_stock(quantity_cases):
+    return run_query("""
+        SELECT i.sku, p.product_name, SUM(quantity_cases)
+        FROM inventory i
+        JOIN products p ON i.sku = p.sku
+        GROUP BY i.sku, p.product_name
+        HAVING SUM(quantity_cases) < ?
+        ORDER BY SUM(quantity_cases) ASC;
+    """, (quantity_cases,))
+
+def check_low_stock(threshold: int) -> dict:
+    """Use this to check for low stock item searches. The quantities are in cartons.
+    Threshold or limit means products whose total stock is below this number.
+    """
+    print("check_low_stock TOOL CALLED:", threshold)
+    rows = low_stock(threshold)
+    if not rows:
+        return {"threshold": threshold, "found": False}
+    else:
+        items = [{"sku": row[0], "product_name": row[1], "quantity_cases": row[2]} for row in rows]
+        return {"threshold": threshold, "found": True, "items": items}
