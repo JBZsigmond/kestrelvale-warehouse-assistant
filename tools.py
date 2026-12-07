@@ -69,4 +69,34 @@ def check_order(order_reference: str) -> dict:
         status = row[0] if row and row[0] is not None else "Unknown"
         delivery_date = row[1] if row and row[1] is not None else "Unknown"
         return {"order_reference": order_reference, "found": True, "status": status, "delivery_date": delivery_date}
-    
+
+def get_order_items(order_reference):
+    rows = run_query("""
+        SELECT ol.sku, p.product_name, ol.quantity_cases
+        FROM orders o
+        JOIN order_lines ol ON o.order_id = ol.order_id
+        JOIN products p ON ol.sku = p.sku
+        WHERE o.order_reference = ?;
+    """, (order_reference,))
+    result = []
+    for r in rows:
+        result.append({"sku": r[0], "product_name": r[1], "quantity_cases": r[2]})
+    return result
+
+def check_order_items(order_reference: str) -> dict:
+    """Check this when searched by order reference for items. Reference format starts: ORD-*
+    This is a list of items in the order for the customers.
+    If found is False, we dont have that order
+    """
+    print("check_order_items TOOL CALLED:", order_reference)
+    order_reference = order_reference.upper()
+    row = run_query("""
+        SELECT COUNT(*)
+        FROM orders
+        WHERE order_reference = ?;
+        """, (order_reference,))
+    if row[0][0] == 0:
+        return {"order_reference": order_reference, "found": False}
+    else:
+        items = get_order_items(order_reference)
+        return {"order_reference": order_reference, "found": True, "items": items}

@@ -1,4 +1,4 @@
-from tools import find_product, check_stock, get_order_status, check_order
+from tools import find_product, check_stock, get_order_status, check_order, get_order_items, check_order_items
 
 result = find_product("basmati")
 matches = result["matches"]
@@ -46,3 +46,28 @@ print("test 10 OK")
 
 assert order3["order_reference"] == "ORD-2026-0001"
 print("test 11 OK")
+
+print((check_order_items("ORD-2026-0001")), ("\n"))
+print(len(check_order_items("ORD-2026-0001")), ("\n"))
+
+order4 = check_order_items("ord-2026-0001")
+assert order4["found"] == True
+print("test 12 OK")
+
+assert len(order4["items"]) == 2
+print("test 13 OK")
+
+assert type(order4["items"][0]["quantity_cases"]) == int
+print("test 14 OK")
+
+from tools import run_query
+print(run_query("SELECT COUNT(*) FROM order_lines WHERE order_id = 1"))
+
+print((check_order_items("ORD-2026-9999")), ("\n"))
+
+order5 = check_order_items("ord-2026-9999")
+assert order5["found"]  == False
+print("test 15 OK")
+
+assert "items" not in order5 
+print("test 16 OK")
