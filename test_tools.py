@@ -1,6 +1,6 @@
 from tools import find_product, check_stock, get_order_status, check_order, get_order_items, check_order_items
 from tools import check_shipment, get_shipment_by_status, get_shipment_items, check_shipment_items
-from tools import low_stock, check_low_stock 
+from tools import low_stock, check_low_stock, stock_by_category, check_stock_by_category
 
 result = find_product("basmati")
 matches = result["matches"]
@@ -122,3 +122,31 @@ print("test 28 OK")
 
 assert check_low_stock(1)["found"] == False
 print("test 29 OK")
+
+print(check_stock_by_category("beve"))
+
+beverage = check_stock_by_category("Beverages")["items"][0]["quantity_cases"]
+assert check_stock_by_category("beve")["items"][0]["quantity_cases"] == beverage
+print("test 30 OK")
+
+assert check_stock_by_category("xyz")["found"] == False
+print("test 31 OK")
+
+assert len(check_stock_by_category("Beverages")["items"]) == 1
+print("test 32 OK")
+
+categories = run_query("SELECT COUNT(*) FROM (SELECT category_name FROM categories GROUP BY category_name)")
+assert len(check_stock_by_category("")["items"]) == categories[0][0]
+print("test 33 OK")
+
+assert check_stock_by_category("")["items"][0]["quantity_cases"] >= check_stock_by_category("")["items"][1]["quantity_cases"]
+print("test 34 OK")
+
+result = check_stock_by_category("")
+category_total = 0
+for item in result["items"]:
+    category_total += item["quantity_cases"]
+
+total = run_query("SELECT SUM(quantity_cases) FROM inventory")[0][0]
+assert category_total == total
+print("test 35 OK")

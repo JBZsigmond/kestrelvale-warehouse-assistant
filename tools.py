@@ -202,3 +202,25 @@ def check_low_stock(threshold: int) -> dict:
     else:
         items = [{"sku": row[0], "product_name": row[1], "quantity_cases": row[2]} for row in rows]
         return {"threshold": threshold, "found": True, "items": items}
+
+def stock_by_category(category_name):
+    return run_query("""
+        SELECT c.category_name, SUM(i.quantity_cases)
+        FROM inventory i
+        JOIN products p ON i.sku = p.sku
+        Join categories c ON p.category_code = c.category_code
+        WHERE c.category_name LIKE ?
+        GROUP BY c.category_name
+        ORDER BY SUM(i.quantity_cases) DESC;
+    """, ("%" + category_name + "%",))
+
+def check_stock_by_category(category_name: str) -> dict:
+    """Use this to check for stock by category. The quantity are in cartons.
+    """
+    print("check_stock_by_category TOOL CALLED:", category_name)
+    rows = stock_by_category(category_name)
+    if not rows:
+        return {"category_name": category_name, "found": False}
+    else:
+        items = [{"category_name": row[0], "quantity_cases": row[1]} for row in rows]
+        return {"category_name": category_name, "found": True, "items": items}
