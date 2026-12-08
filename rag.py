@@ -50,4 +50,18 @@ def search_chunks(question, k=3):
         results.append({"index": i, "score": score, "text": chunks[i]})
     return results
 
+MIN_SCORE = 0.65
+
+def search_policy(question: str) -> dict:
+    """Use this if the user has questions about policies,
+    procedures, deadlines, opening hours or delivery windows.
+    If the returned text does not answer the question, say you cannot find it in the documents.
+    """
+    print("search_policy TOOL CALLED:", question)
+    answer = search_chunks(question)
+    if answer[0]["score"] < MIN_SCORE:
+        return {"found": False, "message": "No relevant policy text found."}
+    sources = [{"source": r["index"], "score": r["score"], "text": r["text"]} for r in answer]
+    return {"sources": sources, "found": True}
+
 
