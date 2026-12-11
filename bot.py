@@ -58,11 +58,14 @@ def call_gemini(contents, max_attempts=3):
                     system_instruction=SYSTEM_INSTRUCTIONS,
                 ),
             )
+            if not response.text:
+                print("API error: No answer")
+                return "error"
             return response.text
         except APIError as e:
             if e.code == 429 or e.code >= 500:
-                print(f"This model is currently experiencing high demand.\n(Status Code: {e.code})\n Reconnecting...")
                 if attempt < max_attempts - 1:
+                    print(f"This model is currently experiencing high demand.\n(Status Code: {e.code})\n Reconnecting...")
                     wait_times = [5, 15]
                     time.sleep(wait_times[attempt])
             else:

@@ -44,7 +44,7 @@ def prepare_damage_report(sku: str, location_code: str, damaged_cases: int,
 
 def approve_first():
     if not pending_reports:
-        return "No pending reports to approve."
+        return "No pending reports."
     report = pending_reports[0]
     insert_damage(
         datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -56,3 +56,9 @@ def approve_first():
     )
     pending_reports.pop(0)
     return "Damage entry saved."
+
+def reject_first():
+    if not pending_reports:
+        return "No pending reports."
+    pending_reports.pop(0)
+    return "Damage report rejected, nothing was written."
