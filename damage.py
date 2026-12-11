@@ -10,23 +10,34 @@ def validate_damage(sku, damaged_cases):
         return "Damaged cases must be positive. nothing was written."
     return None
 
-def prepare_damage_report(sku: str, location_code: str, damaged_cases: int,
-                          damage_reason: str, reported_by_role: str) -> dict:
+def prepare_damage_report(sku: str | None = None, location_code: str | None = None,
+                          damaged_cases: int | None = None, damage_reason: str | None = None,
+                          reported_by_role: str | None = None) -> dict:
     """Prepare a damage report for a product. This tool does NOT save anything to the database.
-
+    Call this tool ONLY after the user has explicitly stated all five values below.
+    If any is missing, ask the user instead of calling.
+    Never use placeholders such as "unknown", "N/A" or "damaged", and never use yourself as the reporter.
     Args:
-        sku: Product identifier, for example "KV-A-0001".
-        location_code: Warehouse location where the damage was found, for example "A-1-1".
-        damaged_cases: Number of damaged cartons (must be a positive whole number).
-        damage_reason: Short description of what happened.
-        reported_by_role: Role of the person reporting, for example "Picker".
+        sku: Product identifier exactly as the user stated it. Leave out if the user did not state it.
+        location_code: Warehouse location exactly as the user stated it (letter-number-number). Leave out if the user did not state it.
+        damaged_cases: Number of damaged outer cases (cartons), a positive whole number. Leave out if the user did not state it.
+        damage_reason: Short description of what happened, in the user's words. Leave out if the user did not state it.
+        reported_by_role: Name or role of the person reporting, exactly as the user stated it. Never fill this in yourself. Leave out if the user did not state it.
 
     Returns:
         A dictionary with a "status" field:
         - "pending_approval": the report is valid but NOT saved yet. A human must approve it
           separately. Tell the user that the report is waiting for approval, never that it is saved.
         - "rejected": the report is invalid. The "reason" field explains why; pass it on to the user.
-    """   
+    """
+    (print("prepare_damage_report TOOL CALLED:", sku, location_code, damaged_cases))
+    values = {"sku": sku, "location_code": location_code, "damaged_cases": damaged_cases,
+              "damage_reason": damage_reason, "reported_by_role": reported_by_role}
+    missing = [name for name, value in values.items()
+               if value is None or str(value).strip() == ""]
+    if missing:
+        return {"status": "rejected",
+                "reason": "Missing values: " + ", ".join(missing) + ". Ask the user for them."}
     error = validate_damage(sku, damaged_cases)
     if error:
         return {"status": "rejected", "reason": error}
@@ -39,7 +50,9 @@ def prepare_damage_report(sku: str, location_code: str, damaged_cases: int,
             "damage_reason": damage_reason,
             "reported_by_role": reported_by_role
         }
-        pending_reports.append(report)
+        if report not in pending_reports:
+            pending_reports.append(report)
+            return report
         return report
 
 def approve_first():

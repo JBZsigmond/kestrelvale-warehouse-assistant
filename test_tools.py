@@ -157,7 +157,5 @@ category_test = check_stock_by_category("drinks")
 assert category_test["found"] == False
 print("test 36 OK")
 
-print(check_stock_by_category("drinks"))
-
 assert "Beverages" in category_test["allowed_values"]
 print("test 37 OK")
