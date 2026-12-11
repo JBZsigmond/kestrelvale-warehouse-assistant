@@ -1,5 +1,7 @@
 import sqlite3
 
+DB_PATH = "kestrelvale_warehouse.db"
+
 def run_query(sql, params=()):
     conn = sqlite3.connect("kestrelvale_warehouse.db")
     local_cur = conn.cursor()
@@ -16,7 +18,7 @@ def sku_exists(sku):
 ## SQL Write
 
 def insert_damage(logged_at, sku, location_code, damaged_cases, damage_reason, reported_by_role):
-    conn = sqlite3.connect("kestrelvale_warehouse.db")
+    conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
     cur.execute(
         "INSERT INTO damage_log (logged_at, sku, location_code, damaged_cases, damage_reason, reported_by_role) "
@@ -25,3 +27,26 @@ def insert_damage(logged_at, sku, location_code, damaged_cases, damage_reason, r
     )
     conn.commit()
     conn.close()
+
+def delete_damage(damage_id: int) -> bool:
+    connection = sqlite3.connect(DB_PATH)
+    try:
+        cursor = connection.execute(
+            "DELETE FROM damage_log WHERE damage_id = ?", (damage_id,)
+        )
+        connection.commit()
+        return cursor.rowcount > 0
+    finally:
+        connection.close()
+
+
+def list_damage(limit: int = 20) -> list:
+    connection = sqlite3.connect(DB_PATH)
+    try:
+        cursor = connection.execute(
+            "SELECT damage_id, logged_at, sku, location_code, damaged_cases "
+            "FROM damage_log ORDER BY damage_id DESC LIMIT ?", (limit,)
+        )
+        return cursor.fetchall()
+    finally:
+        connection.close()

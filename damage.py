@@ -1,5 +1,5 @@
 from datetime import datetime
-from db import sku_exists, insert_damage
+from db import sku_exists, insert_damage, delete_damage
 
 pending_reports = []
 
@@ -56,6 +56,15 @@ def approve_first():
     )
     pending_reports.pop(0)
     return "Damage entry saved."
+
+def delete_entry(damage_id, confirmed):
+    if damage_id is None:
+        return "Enter an ID."
+    if not confirmed:
+        return "Tick the confirmation box first. Nothing was deleted."
+    if delete_damage(int(damage_id)):
+        return f"Entry {int(damage_id)} deleted."
+    return f"No entry with ID {int(damage_id)}. Nothing was deleted."
 
 def reject_first():
     if not pending_reports:

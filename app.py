@@ -2,6 +2,7 @@ import gradio as gr
 
 import damage
 from bot import ask_with_memory
+from db import list_damage
 
 history = [] 
 
@@ -28,6 +29,22 @@ def pending_summary():
 def refresh():
     return pending_summary()
 
+def saved_summary():
+    rows = list_damage()
+    if not rows:
+        return "No saved entries."
+    lines = []
+    for damage_id, logged_at, sku, location_code, cases in rows:
+        lines.append(f"ID {damage_id} | {logged_at} | {sku} | {location_code} | {cases} cases")
+    return "\n".join(lines)
+
+def refresh_saved():
+    return saved_summary()
+
+def delete_and_refresh(damage_id, confirmed):
+    message = damage.delete_entry(damage_id, confirmed)
+    return message, saved_summary(), False
+
 
 def approve_and_refresh():
     message = damage.approve_first()
@@ -52,6 +69,17 @@ with gr.Blocks() as demo:
     refresh_btn.click(refresh, outputs=[pending_box])
     approve_btn.click(approve_and_refresh, outputs=[status_box, pending_box])
     reject_btn.click(reject_and_refresh, outputs=[status_box, pending_box])
+    with gr.Accordion("Saved entries / delete", open=False):
+        saved_box = gr.Textbox(value=saved_summary(), lines=8,
+                               interactive=False, label="Saved")
+        refresh_saved_btn = gr.Button("Refresh list")
+        id_input = gr.Number(label="Entry ID to delete", precision=0)
+        confirm_box = gr.Checkbox(label="I confirm the deletion")
+        delete_btn = gr.Button("Delete")
+        delete_status = gr.Textbox(interactive=False, label="Delete status")
+    refresh_saved_btn.click(refresh_saved, outputs=[saved_box])
+    delete_btn.click(delete_and_refresh, inputs=[id_input, confirm_box],
+                     outputs=[delete_status, saved_box, confirm_box])
 
 if __name__ == "__main__":
     demo.launch()
