@@ -1,6 +1,7 @@
-from tools import find_product, check_stock, get_order_status, check_order, get_order_items, check_order_items
-from tools import check_shipment, get_shipment_by_status, get_shipment_items, check_shipment_items
-from tools import low_stock, check_low_stock, stock_by_category, check_stock_by_category
+from tools import (
+    find_product, check_stock, check_order, check_order_items, check_shipment,
+    check_shipment_items, check_low_stock, check_stock_by_category
+)
 
 result = find_product("basmati")
 matches = result["matches"]
@@ -126,6 +127,7 @@ print("test 29 OK")
 print(check_stock_by_category("beve"))
 
 beverage = check_stock_by_category("Beverages")["items"][0]["quantity_cases"]
+assert check_stock_by_category("Beverages")["found"] == True
 assert check_stock_by_category("beve")["items"][0]["quantity_cases"] == beverage
 print("test 30 OK")
 
@@ -150,3 +152,12 @@ for item in result["items"]:
 total = run_query("SELECT SUM(quantity_cases) FROM inventory")[0][0]
 assert category_total == total
 print("test 35 OK")
+
+category_test = check_stock_by_category("drinks")
+assert category_test["found"] == False
+print("test 36 OK")
+
+print(check_stock_by_category("drinks"))
+
+assert "Beverages" in category_test["allowed_values"]
+print("test 37 OK")

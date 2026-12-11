@@ -181,7 +181,7 @@ def check_shipment_items(po_reference: str) -> dict:
         items = get_shipment_items(po_reference)
         return {"po_reference": po_reference, "found": True, "items": items}
 
-def low_stock(quantity_cases):
+def low_stock(threshold):
     return run_query("""
         SELECT i.sku, p.product_name, SUM(quantity_cases)
         FROM inventory i
@@ -189,11 +189,15 @@ def low_stock(quantity_cases):
         GROUP BY i.sku, p.product_name
         HAVING SUM(quantity_cases) < ?
         ORDER BY SUM(quantity_cases) ASC;
-    """, (quantity_cases,))
+    """, (threshold,))
 
 def check_low_stock(threshold: int) -> dict:
-    """Use this to check for low stock item searches. The quantities are in cartons.
-    Threshold or limit means products whose total stock is below this number.
+    """Use this to list products whose total stock across all locations is below a threshold.
+    Quantities are in cases. A product is listed only if its total is strictly below the
+    threshold (below 10 means 9 or fewer). Results are sorted from lowest to highest stock.
+
+    Args:
+        threshold: Number of cases. Products with a total stock below this number are returned.
     """
     print("check_low_stock TOOL CALLED:", threshold)
     rows = low_stock(threshold)
@@ -214,13 +218,25 @@ def stock_by_category(category_name):
         ORDER BY SUM(i.quantity_cases) DESC;
     """, ("%" + category_name + "%",))
 
+def category_names():
+    rows = run_query("SELECT category_name FROM categories ORDER BY category_name;")
+    return [row[0] for row in rows]
+
 def check_stock_by_category(category_name: str) -> dict:
-    """Use this to check for stock by category. The quantity are in cartons.
+    """Use this to check the total stock of a product category, in cases, summed across all locations.
+    The category name is matched partially and ignoring case, so one search may match
+    more than one category. Returns one entry per matching category.
+    If no category matches, the result lists the valid category names in allowed_values;
+    retry with one of them.
+
+    Args:
+        category_name: Full or partial category name.
     """
     print("check_stock_by_category TOOL CALLED:", category_name)
     rows = stock_by_category(category_name)
     if not rows:
-        return {"category_name": category_name, "found": False}
+        return {"category_name": category_name, "found": False,
+                "allowed_values": category_names()}
     else:
         items = [{"category_name": row[0], "quantity_cases": row[1]} for row in rows]
         return {"category_name": category_name, "found": True, "items": items}

@@ -7,9 +7,11 @@ from google import genai
 from google.genai import types
 from google.genai.errors import APIError
 from dotenv import load_dotenv
-from tools import find_product, check_stock, get_order_status, check_order, get_order_items, check_order_items
-from tools import check_shipment, get_shipment_by_status, get_shipment_items, check_shipment_items
-from tools import low_stock, check_low_stock, stock_by_category, check_stock_by_category
+from tools import (
+    find_product, check_stock, check_order, check_order_items,
+    check_shipment, check_shipment_items,
+    check_low_stock, check_stock_by_category
+)
 from damage import prepare_damage_report
 from rag import search_policy
 
