@@ -1,0 +1,5 @@
+google-genai==3.8.0
+gradio==6.33.0
+numpy==2.5.5
+pypdf==7.3.1
+python-dotenv==1.2.4
