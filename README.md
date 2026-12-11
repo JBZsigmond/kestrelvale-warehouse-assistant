@@ -74,3 +74,43 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 4. The fifth cell contains the main bot with all tools.
 5. The sixth cell is a Gradio web interface.
 6. The last cell (optional) generates a new `.db` file. It overwrites the existing one.
+
+## Run locally
+
+Tested with Python 3.15.2 on Windows (PowerShell).
+
+1. Clone the repository and enter the folder:
+
+   ```
+   git clone https://github.com/JBZsigmond/kestrelvale-warehouse-assistant.git
+   cd kestrelvale-warehouse-assistant
+   ```
+
+2. Install the dependencies:
+
+   ```
+   pip install -r requirements.txt
+   ```
+
+3. Create a file named `.env` in the project folder (copy `.env.example`) and put your Gemini API key in it:
+
+   ```
+   GEMINI_API_KEY=your-key-here
+   ```
+
+   You can get a key in Google AI Studio. The key must never be committed: `.env` is listed in `.gitignore`.
+   This project uses a free-tier key, so use it **with fictional data only**.
+
+4. Start the web interface:
+
+   ```
+   python app.py
+   ```
+
+   Gradio prints a local address (usually `http://127.0.0.1:7860`). Open it in your browser.
+   The first start takes a moment: the company policy PDF is split into chunks and embedded through the API when `rag.py` is imported, which also uses API quota.
+
+### Optional
+
+- Terminal chat instead of the web interface: `python bot.py` (type `vége` to quit).
+- Tests are plain scripts, for example `python test_db.py`. Some of them write to `kestrelvale_warehouse.db`; restore it afterwards with `git restore kestrelvale_warehouse.db`.
