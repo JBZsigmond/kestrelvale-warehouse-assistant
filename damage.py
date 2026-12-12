@@ -1,11 +1,13 @@
 from datetime import datetime
-from db import sku_exists, insert_damage, delete_damage
+from db import sku_exists, location_exists, insert_damage, delete_damage
 
 pending_reports = []
 
-def validate_damage(sku, damaged_cases):
+def validate_damage(sku, location_code, damaged_cases):
     if not sku_exists(sku):
         return "Unknown SKU, nothing was written."
+    if not location_exists(location_code):
+        return "Unknown location. Please check the location code, nothing was written."
     if damaged_cases <= 0:
         return "Damaged cases must be positive. nothing was written."
     return None
@@ -29,8 +31,9 @@ def prepare_damage_report(sku: str | None = None, location_code: str | None = No
         A dictionary with a "status" field:
         - "pending_approval": the report is valid but NOT saved yet. A human must approve it
           separately. Tell the user that the report is waiting for approval, never that it is saved.
-        - "rejected": no report was prepared. The "reason" field explains why; pass it on to the
-          user and ask them for the missing or corrected information.
+        - "rejected": no report was prepared, because a value is missing, the SKU or the location
+          code is unknown, or the number of cases is not positive. The "reason" field explains why;
+          pass it on to the user and ask them for the missing or corrected information.
     """
     (print("prepare_damage_report TOOL CALLED:", sku, location_code, damaged_cases))
     values = {"sku": sku, "location_code": location_code, "damaged_cases": damaged_cases,
@@ -40,14 +43,14 @@ def prepare_damage_report(sku: str | None = None, location_code: str | None = No
     if missing:
         return {"status": "rejected",
                 "reason": "Missing values: " + ", ".join(missing) + ". Ask the user for them."}
-    error = validate_damage(sku, damaged_cases)
+    error = validate_damage(sku, location_code, damaged_cases)
     if error:
         return {"status": "rejected", "reason": error}
     else:
         report = {
             "status": "pending_approval",
             "sku": sku.upper(),
-            "location_code": location_code,
+            "location_code": location_code.upper(),
             "damaged_cases": damaged_cases,
             "damage_reason": damage_reason,
             "reported_by_role": reported_by_role
