@@ -15,6 +15,11 @@ def sku_exists(sku):
     rows = run_query("SELECT COUNT(*) FROM products WHERE sku = ?", (sku,))
     return rows[0][0] > 0
 
+def location_exists(location_code):
+    location_code = location_code.upper()
+    rows = run_query("SELECT COUNT(*) FROM locations WHERE location_code = ?", (location_code,))
+    return rows[0][0] > 0
+
 ## SQL Write
 
 def insert_damage(logged_at, sku, location_code, damaged_cases, damage_reason, reported_by_role):

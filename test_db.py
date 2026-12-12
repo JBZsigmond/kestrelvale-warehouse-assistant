@@ -1,4 +1,4 @@
-from db import sku_exists, delete_damage, insert_damage, list_damage
+from db import sku_exists, location_exists, delete_damage, insert_damage, list_damage
 
 assert sku_exists("KV-A-0001") == True
 print("test 1 OK")
@@ -17,3 +17,12 @@ new_id = list_damage(1)[0][0]
 assert delete_damage(new_id) is True
 assert delete_damage(new_id) is False
 print("test 5 OK")
+
+assert location_exists("A-1-1") is True
+print("test 6 OK")
+
+assert location_exists("Z-9-9") is False
+print("test 7 OK")
+
+assert location_exists("a-1-1") is True
+print("test 8 OK")
