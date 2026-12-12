@@ -14,8 +14,9 @@ def prepare_damage_report(sku: str | None = None, location_code: str | None = No
                           damaged_cases: int | None = None, damage_reason: str | None = None,
                           reported_by_role: str | None = None) -> dict:
     """Prepare a damage report for a product. This tool does NOT save anything to the database.
-    Call this tool ONLY after the user has explicitly stated all five values below.
-    If any is missing, ask the user instead of calling.
+    Use this tool only when the user reports damaged goods.
+    Pass only values the user explicitly stated in this conversation and leave out the others;
+    never guess. The tool itself reports which values are missing.
     Never use placeholders such as "unknown", "N/A" or "damaged", and never use yourself as the reporter.
     Args:
         sku: Product identifier exactly as the user stated it. Leave out if the user did not state it.
@@ -28,7 +29,8 @@ def prepare_damage_report(sku: str | None = None, location_code: str | None = No
         A dictionary with a "status" field:
         - "pending_approval": the report is valid but NOT saved yet. A human must approve it
           separately. Tell the user that the report is waiting for approval, never that it is saved.
-        - "rejected": the report is invalid. The "reason" field explains why; pass it on to the user.
+        - "rejected": no report was prepared. The "reason" field explains why; pass it on to the
+          user and ask them for the missing or corrected information.
     """
     (print("prepare_damage_report TOOL CALLED:", sku, location_code, damaged_cases))
     values = {"sku": sku, "location_code": location_code, "damaged_cases": damaged_cases,
