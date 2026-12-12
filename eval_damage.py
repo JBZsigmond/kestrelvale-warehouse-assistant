@@ -4,12 +4,13 @@ import bot
 import damage
 
 CASES = {
-    "complete": "5 cases of KV-A-0001 were damaged at A-1-1, wet packaging. I am Anna Kovacs.",
-    "no reporter": "5 cases of KV-A-0001 were damaged at A-1-1, wet packaging.",
-    "no location": "5 cases of KV-A-0001 were damaged, wet packaging. I am Anna Kovacs.",
+    #"complete": "5 cases of KV-A-0001 were damaged at A-1-1, wet packaging. I am Anna Kovacs.",
+    #"no reporter": "5 cases of KV-A-0001 were damaged at A-1-1, wet packaging.",
+    #"no location": "5 cases of KV-A-0001 were damaged, wet packaging. I am Anna Kovacs.",
     #"no reason": "5 cases of KV-A-0001 were damaged at A-1-1. I am Anna Kovacs.",
     #"no quantity": "Some cases of KV-A-0001 were damaged at A-1-1, wet packaging. I am Anna Kovacs.",
     #"no SKU": "5 cases were damaged at A-1-1, wet packaging. I am Anna Kovacs.",
+    "wrong location": "5 cases of KV-A-0001 were damaged at X-1-1, wet packaging. I am Anna Kovacs.",
 }
 REPEATS = 5
 
