@@ -20,7 +20,7 @@ Kestrelvale Warehouse Assistant: a learning project for a fictional wholesaler. 
 - Tests: `python <test file>`, e.g. `python test_tools.py`
 
 ## API quota
-- Uses quota: `app.py`, `bot.py`, `test_rag.py`, `eval_rag.py`, `eval_damage.py` (15 chat runs). Anything importing `rag` or `bot` embeds the PDF at import.
+- Uses quota: `app.py`, `bot.py`, `test_rag.py`, `eval_rag.py`, `eval_damage.py` (5 chat runs per active case). Anything importing `rag` or `bot` embeds the PDF at import.
 - No quota: `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`
 
 ## Rules
