@@ -12,12 +12,14 @@ Kestrelvale Warehouse Assistant: a learning project for a fictional wholesaler. 
 - `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_rag.py`: tests (plain scripts)
 - `eval_rag.py`: prints retrieval scores for sample questions
 - `eval_damage.py`: checks how often the model creates a damage report
+- `create_db.py`: regenerates the database from scratch (deletes the existing one after confirmation; order and shipment dates depend on the run date)
 
 ## Run (from the repo root; paths are relative)
 - Install: `pip install -r requirements.txt`; put `GEMINI_API_KEY` in `.env` (see `.env.example`)
 - Web UI: `python app.py`
 - Terminal chat: `python bot.py` (type `vége` to quit)
 - Tests: `python <test file>`, e.g. `python test_tools.py`
+- Never run `create_db.py`.
 
 ## API quota
 - Uses quota: `app.py`, `bot.py`, `test_rag.py`, `eval_rag.py`, `eval_damage.py` (5 chat runs per active case). Anything importing `rag` or `bot` embeds the PDF at import.
