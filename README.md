@@ -42,15 +42,15 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 3. The model answers only from those chunks and cites its sources, e.g. (Source 21).
 
 **Safety and limits**
-- The bot is read-only: no tool writes to the database.
+- No tool writes to the database. The bot only prepares damage reports, and saving one needs human approval.
 - Queries are parameterized (`?`), and the model never writes free SQL.
-- Inputs are checked: shipment statuses use an allowlist, and an unknown SKU returns "not found" instead of an invented number.
+- Inputs are checked: shipment statuses use an allowlist, and an unknown SKU returns "not found" instead of an invented number. Damage reports are checked for an existing SKU and location code.
 
 ## Write operations (damage log)
 
 - The assistant does not write to the database directly. It only prepares a damage report that is pending approval.
 - A human must approve every creation or deletion of an entry in `damage_log`.
-- Before preparing a report, the code checks that the SKU exists and that the quantity is greater than 0.
+- Before preparing a report, the code checks that the SKU and the location code exist and that the quantity is greater than 0.
 - The model cannot run free SQL. All writes use parameterized queries (`?`).
 
 ## Web interface (demo)
@@ -62,20 +62,12 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 ## Data & limitations
 
 - All data is fictional (company, products, orders, policies).
-- The bot is read-only and has no tool that returns phone numbers or email addresses.
+- The bot has no tool that returns phone numbers or email addresses.
 - It uses a Gemini API key on the free tier, which is only suitable for fictional data. Real customer data would require a paid plan and a review of Google's current terms.
 - Answers can be wrong, so important information should always be checked.
 - This is a learning project and not production software. Before real use, legal and data protection advice is needed.
 
 ## Setup
-1. Open the notebook in Google Colab and upload `kestrelvale_warehouse.db` and `kestrelvale_company_base.pdf` (both are in this repository).
-2. Add your Gemini API key as a Colab secret named `GEMINI_API_KEY`.
-3. Run the first four cells from top to bottom: package install, SQL tools, PDF reading/chunking/embedding, and RAG tools.
-4. The fifth cell contains the main bot with all tools.
-5. The sixth cell is a Gradio web interface.
-6. The last cell (optional) generates a new `.db` file. It overwrites the existing one.
-
-## Run locally
 
 Tested with Python 3.15.2 on Windows (PowerShell).
 
@@ -101,6 +93,8 @@ Tested with Python 3.15.2 on Windows (PowerShell).
    You can get a key in Google AI Studio. The key must never be committed: `.env` is listed in `.gitignore`.
    This project uses a free-tier key, so use it **with fictional data only**.
 
+   If the key is ever leaked (committed, in a screenshot, pasted somewhere), delete it in Google AI Studio immediately, create a new one and update `.env`. **Removing it from the git history is not enough on its own.**
+
 4. Start the web interface:
 
    ```
@@ -114,3 +108,14 @@ Tested with Python 3.15.2 on Windows (PowerShell).
 
 - Terminal chat instead of the web interface: `python bot.py` (type `vége` to quit).
 - Tests are plain scripts, for example `python test_db.py`. Some of them write to `kestrelvale_warehouse.db`; restore it afterwards with `git restore kestrelvale_warehouse.db`.
+- Regenerate the database:
+
+  ```
+  python create_db.py
+  ```
+
+  It asks for confirmation, then deletes the existing database, including `damage_log`. Order and shipment dates depend on the day you run it, so example answers may differ. You do not need this for normal use: a ready database is in the repository.
+
+---
+
+*`DC_database.ipynb` is the archived original Colab version. It is outdated; the `.py` files are the source of truth.*
