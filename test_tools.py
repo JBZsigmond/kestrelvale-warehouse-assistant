@@ -159,3 +159,23 @@ print("test 36 OK")
 
 assert "Beverages" in category_test["allowed_values"]
 print("test 37 OK")
+
+import sqlite3
+TEST_SKU = "ZZ-TEST-0001"
+conn = sqlite3.connect("kestrelvale_warehouse.db")
+try:
+    conn.execute(
+        "INSERT INTO products (sku, product_name, category_code, supplier_id, unit, price_gbp) VALUES (?, ?, ?, ?, ?, ?)",
+        (TEST_SKU, "Temp product without inventory", "A", 1, "case", 1.0))
+    conn.commit()
+    result = check_low_stock(1)
+    assert result["found"] == True
+    row = [item for item in result["items"] if item["sku"] == TEST_SKU]
+    assert len(row) == 1
+    assert row[0]["quantity_cases"] == 0
+    assert len(check_low_stock(100000)["items"]) == 61
+    print("test 38 OK")
+finally:
+    conn.execute("DELETE FROM products WHERE sku = ?", (TEST_SKU,))
+    conn.commit()
+    conn.close()

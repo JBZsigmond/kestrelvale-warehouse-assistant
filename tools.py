@@ -183,12 +183,12 @@ def check_shipment_items(po_reference: str) -> dict:
 
 def low_stock(threshold):
     return run_query("""
-        SELECT i.sku, p.product_name, SUM(quantity_cases)
-        FROM inventory i
-        JOIN products p ON i.sku = p.sku
-        GROUP BY i.sku, p.product_name
-        HAVING SUM(quantity_cases) < ?
-        ORDER BY SUM(quantity_cases) ASC;
+        SELECT p.sku, p.product_name, COALESCE(SUM(i.quantity_cases), 0)
+        FROM products p
+        LEFT JOIN inventory i ON i.sku = p.sku
+        GROUP BY p.sku, p.product_name
+        HAVING COALESCE(SUM(i.quantity_cases), 0) < ?
+        ORDER BY COALESCE(SUM(i.quantity_cases), 0) ASC;
     """, (threshold,))
 
 def check_low_stock(threshold: int) -> dict:
