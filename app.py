@@ -1,12 +1,16 @@
 import gradio as gr
 
 import damage
-from audit import audited_login
+from audit import LOCKOUT_WINDOW_MINUTES, MAX_FAILED_LOGINS, audited_login
 from auth import count_users, get_role, username_from_request
 from bot import ask_with_memory
 from db import list_damage
 from permissions import guarded_approve, guarded_delete, guarded_reject
 
+LOGIN_MESSAGE = (
+    f"After {MAX_FAILED_LOGINS} failed logins within {LOCKOUT_WINDOW_MINUTES} minutes, the username is locked "
+    f"for up to {LOCKOUT_WINDOW_MINUTES} minutes. Wait and try again, or contact a supervisor if the problem continues."
+)
 histories = {}  # username -> that user's chat history
 
 
@@ -102,4 +106,4 @@ if __name__ == "__main__":
     if count_users() == 0:
         print("WARNING: users.db has no users, so nobody can log in. "
               "Create one with: python create_user.py")
-    demo.launch(auth=audited_login)
+    demo.launch(auth=audited_login, auth_message=LOGIN_MESSAGE)
