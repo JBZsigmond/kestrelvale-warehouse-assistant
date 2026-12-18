@@ -69,6 +69,7 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - Logins (success or failure), created damage reports, and approve, reject and delete clicks (`success`, `denied`, or `no_op` when nothing changed) are written to `audit.db`, a separate SQLite file that is not in the repository.
 - Each row has a UTC timestamp, the username (at most 50 characters), the action, the outcome, the target (SKU or entry ID) and details. Passwords are never logged.
 - The code only adds rows; it never changes or removes them. If writing the log fails, a warning is printed and the action still runs.
+- Login lockout: after 5 failed logins for the same username within 15 minutes, that username is locked. Further logins are refused, even with the right password, and are logged as `locked` (these do not count as failures). The lock ends when the oldest of those failures is more than 15 minutes old. If `audit.db` cannot be read, all logins are refused.
 
 ### Known limitations
 
@@ -77,7 +78,9 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - Several browser tabs logged in with the same username share one chat history.
 - Gradio serves the app over plain HTTP, so the login is only suitable on your own machine (`127.0.0.1`).
 - The audit log can only be viewed outside the app (for example with an SQLite viewer). It is a plain local file, so anyone with access to the file could change it.
-- Logouts are not logged, and failed logins are not rate-limited.
+- Logouts are not logged.
+- The login lockout is per username, not per IP address. Anyone who can reach the login page can lock out any username for 15 minutes by entering a wrong password 5 times, and there is no limit on how many different usernames one address can try.
+- The login page does not show that a username is locked or how many attempts are left; Gradio's built-in login shows the same error for every failed login.
 - A supervisor's own report at the front of the queue blocks the reports behind it until another supervisor approves it or the owner rejects it.
 
 ## Data & limitations
