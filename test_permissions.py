@@ -3,9 +3,14 @@ import shutil
 import sqlite3
 import tempfile
 
+import audit
 import damage
 import db
 from auth import create_user, get_role
+
+# Keep audit rows out of the repo folder
+audit_dir = tempfile.mkdtemp()
+audit.AUDIT_DB_PATH = os.path.join(audit_dir, "audit.db")
 from permissions import check_permission, guarded_approve, guarded_reject, guarded_delete
 
 # --- check_permission: every branch ---
@@ -115,3 +120,4 @@ finally:
     db.DB_PATH = original_db_path
     damage.pending_reports.clear()
     shutil.rmtree(temp_dir, ignore_errors=True)
+    shutil.rmtree(audit_dir, ignore_errors=True)

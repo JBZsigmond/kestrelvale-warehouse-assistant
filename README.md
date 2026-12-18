@@ -64,12 +64,20 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - Roles: both `staff` and `supervisor` can report damage in the chat. Only a `supervisor` can approve, reject or delete, and a supervisor cannot approve their own report (rejecting or deleting it is allowed). The check runs on the server before any change, so a denied click changes nothing and only shows a message.
 - This is a demo only and must not be used with real customer data.
 
+### Audit log
+
+- Logins (success or failure), created damage reports, and approve, reject and delete clicks (`success`, `denied`, or `no_op` when nothing changed) are written to `audit.db`, a separate SQLite file that is not in the repository.
+- Each row has a UTC timestamp, the username (at most 50 characters), the action, the outcome, the target (SKU or entry ID) and details. Passwords are never logged.
+- The code only adds rows; it never changes or removes them. If writing the log fails, a warning is printed and the action still runs.
+
 ### Known limitations
 
 - The pending damage reports are one shared queue kept in memory: it is emptied when the app restarts, and the buttons always act on the first report.
 - The buttons are shown to every user; staff users get a "not allowed" message when they click them.
 - Several browser tabs logged in with the same username share one chat history.
 - Gradio serves the app over plain HTTP, so the login is only suitable on your own machine (`127.0.0.1`).
+- The audit log can only be viewed outside the app (for example with an SQLite viewer). It is a plain local file, so anyone with access to the file could change it.
+- Logouts are not logged, and failed logins are not rate-limited.
 - A supervisor's own report at the front of the queue blocks the reports behind it until another supervisor approves it or the owner rejects it.
 
 ## Data & limitations

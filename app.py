@@ -1,7 +1,8 @@
 import gradio as gr
 
 import damage
-from auth import count_users, get_role, username_from_request, verify_login
+from audit import audited_login
+from auth import count_users, get_role, username_from_request
 from bot import ask_with_memory
 from db import list_damage
 from permissions import guarded_approve, guarded_delete, guarded_reject
@@ -101,4 +102,4 @@ if __name__ == "__main__":
     if count_users() == 0:
         print("WARNING: users.db has no users, so nobody can log in. "
               "Create one with: python create_user.py")
-    demo.launch(auth=verify_login)
+    demo.launch(auth=audited_login)

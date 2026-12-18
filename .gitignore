@@ -2,3 +2,4 @@
 __pycache__/
 chat_log.jsonl
 users.db
+audit.db

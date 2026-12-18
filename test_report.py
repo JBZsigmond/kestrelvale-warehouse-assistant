@@ -1,6 +1,14 @@
 import inspect
+import os
+import shutil
+import tempfile
 
+import audit
 from damage import create_damage_report, make_damage_tool, pending_reports
+
+# Keep audit rows out of the repo folder
+audit_dir = tempfile.mkdtemp()
+audit.AUDIT_DB_PATH = os.path.join(audit_dir, "audit.db")
 
 result = create_damage_report("kv-a-0001", "A-1-1", 2, "Crushed box", "Picker")
 assert result["sku"] == "KV-A-0001"
@@ -50,3 +58,4 @@ assert no_user["status"] == "rejected"
 assert len(pending_reports) == 1
 print("test no logged-in user rejected OK")
 pending_reports.clear()
+shutil.rmtree(audit_dir, ignore_errors=True)

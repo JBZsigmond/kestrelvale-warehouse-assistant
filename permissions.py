@@ -1,6 +1,7 @@
 """Who may approve, reject or delete damage reports. Default: deny."""
 import threading
 
+import audit
 import damage
 
 SUPERVISOR = "supervisor"
@@ -24,30 +25,55 @@ def check_permission(action, role, username, report_reporter):
     return True, "Allowed."
 
 
-def guarded_approve(username, role):
+def _first_report_details():
+    """(sku, details text, reporter) of the first pending report, or Nones if the queue is empty."""
+    if not damage.pending_reports:
+        return None, None, None
+    report = damage.pending_reports[0]
+    details = (f"reporter={report['reported_by_role']}; sku={report['sku']}; "
+               f"cases={report['damaged_cases']}")
+    return report["sku"], details, report["reported_by_role"]
+
+
+def _with_message(details, message):
+    return message if details is None else f"{details}; {message}"
+
+
+def _guarded_first(action, username, role, run_action):
+    """Shared body of approve/reject: check, act, and log, all under the lock."""
     with _lock:
-        reporter = (damage.pending_reports[0]["reported_by_role"]
-                    if damage.pending_reports else None)
-        allowed, message = check_permission("approve", role, username, reporter)
+        sku, details, reporter = _first_report_details()
+        allowed, message = check_permission(action, role, username, reporter)
         if not allowed:
+            audit.log_event(username, action, "denied", target=sku,
+                            details=_with_message(details, message))
             return message
-        return damage.approve_first()
+        result = run_action()
+        outcome = "success" if sku is not None else "no_op"
+        audit.log_event(username, action, outcome, target=sku,
+                        details=_with_message(details, result))
+        return result
+
+
+def guarded_approve(username, role):
+    return _guarded_first("approve", username, role, damage.approve_first)
 
 
 def guarded_reject(username, role):
-    with _lock:
-        reporter = (damage.pending_reports[0]["reported_by_role"]
-                    if damage.pending_reports else None)
-        allowed, message = check_permission("reject", role, username, reporter)
-        if not allowed:
-            return message
-        return damage.reject_first()
+    return _guarded_first("reject", username, role, damage.reject_first)
 
 
 def guarded_delete(username, role, damage_id, confirmed):
     # The delete rule does not depend on the reporter, so it is not looked up.
+    # gr.Number may give 5.0; log it as 5.
+    target = None if damage_id is None else int(damage_id)
     with _lock:
         allowed, message = check_permission("delete", role, username, None)
         if not allowed:
+            audit.log_event(username, "delete", "denied", target=target, details=message)
             return message
-        return damage.delete_entry(damage_id, confirmed)
+        result = damage.delete_entry(damage_id, confirmed)
+        deleted = target is not None and result == f"Entry {target} deleted."
+        audit.log_event(username, "delete", "success" if deleted else "no_op",
+                        target=target, details=result)
+        return result

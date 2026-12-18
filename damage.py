@@ -1,4 +1,6 @@
 from datetime import datetime
+
+import audit
 from db import sku_exists, location_exists, insert_damage, delete_damage
 
 pending_reports = []
@@ -12,9 +14,11 @@ def validate_damage(sku, location_code, damaged_cases):
         return "Damaged cases must be positive. nothing was written."
     return None
 
-def create_damage_report(sku, location_code, damaged_cases, damage_reason, reported_by):
+def create_damage_report(sku, location_code, damaged_cases, damage_reason, reported_by,
+                         on_created=None):
     """Validate a damage report and add it to the pending queue. Not a model tool:
-    reported_by always comes from the code (the logged-in username), never from the model."""
+    reported_by always comes from the code (the logged-in username), never from the model.
+    on_created(report) is called only when a new report is added (not for a duplicate)."""
     if reported_by is None or str(reported_by).strip() == "":
         return {"status": "rejected",
                 "reason": "No logged-in user, so no report can be prepared."}
@@ -39,6 +43,8 @@ def create_damage_report(sku, location_code, damaged_cases, damage_reason, repor
         }
         if report not in pending_reports:
             pending_reports.append(report)
+            if on_created is not None:
+                on_created(report)
             return report
         return report
 
@@ -71,7 +77,15 @@ def make_damage_tool(username):
               pass it on to the user and ask them for the missing or corrected information.
         """
         print("prepare_damage_report TOOL CALLED:", sku, location_code, damaged_cases)
-        return create_damage_report(sku, location_code, damaged_cases, damage_reason, username)
+
+        def log_created(report):
+            audit.log_event(username, "report_created", "success", target=report["sku"],
+                            details=f"location={report['location_code']}; "
+                                    f"cases={report['damaged_cases']}; "
+                                    f"reporter={report['reported_by_role']}")
+
+        return create_damage_report(sku, location_code, damaged_cases, damage_reason, username,
+                                    on_created=log_created)
 
     return prepare_damage_report
 
