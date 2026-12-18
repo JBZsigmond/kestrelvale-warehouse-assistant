@@ -7,7 +7,7 @@ from auth import ALLOWED_ROLES, USERS_DB_PATH, create_user
 
 def main():
     username = input("Username: ").strip()
-    role = input("Role (" + " / ".join(ALLOWED_ROLES) + "): ").strip()
+    role = input("Role (" + " / ".join(ALLOWED_ROLES) + "): ").strip().lower()
     password = getpass("Password: ")
     again = getpass("Password again: ")
     if password != again:

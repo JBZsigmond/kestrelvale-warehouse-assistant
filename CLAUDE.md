@@ -5,13 +5,14 @@ Kestrelvale Warehouse Assistant: a learning project for a fictional wholesaler. 
 ## Files
 - `app.py`: Gradio web UI with login (chat with per-user history, approve/reject damage reports, delete saved entries)
 - `bot.py`: Gemini client, system instructions, per-call tool list, chat memory, logging (with username) to `chat_log.jsonl`; terminal chat (no login, no damage report tool)
-- `auth.py`: users in `users.db` (separate SQLite file, gitignored), scrypt password hashes, `create_user`, `verify_login`, `ALLOWED_ROLES`
+- `auth.py`: users in `users.db` (separate SQLite file, gitignored), scrypt password hashes, `create_user`, `verify_login`, `get_role`, `ALLOWED_ROLES`
+- `permissions.py`: `check_permission` (only supervisors approve/reject/delete; no approving your own report; default deny) and `guarded_*` wrappers that `app.py` calls before any change
 - `create_user.py`: run by hand to create a login (asks for the password with getpass)
 - `tools.py`: read-only SQL tools the model calls
 - `damage.py`: damage report validation, pending queue, approve/reject/delete; `make_damage_tool(username)` builds the model tool, the reporter is always the logged-in user
 - `db.py`: SQLite access, including all writes to `damage_log`
 - `rag.py`: chunks and embeds the policy PDF at import, `search_policy`
-- `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_rag.py`: tests (plain scripts)
+- `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`, `test_rag.py`: tests (plain scripts)
 - `eval_rag.py`: prints retrieval scores for sample questions
 - `eval_damage.py`: checks how often the model creates a damage report
 - `create_db.py`: regenerates the database from scratch (deletes the existing one after confirmation; order and shipment dates depend on the run date)
@@ -25,7 +26,7 @@ Kestrelvale Warehouse Assistant: a learning project for a fictional wholesaler. 
 
 ## API quota
 - Uses quota: `app.py`, `bot.py`, `test_rag.py`, `eval_rag.py`, `eval_damage.py` (5 chat runs per active case). Anything importing `rag` or `bot` embeds the PDF at import.
-- No quota: `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`
+- No quota: `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`
 
 ## Rules
 - Never read, print or commit `.env`.
@@ -33,7 +34,8 @@ Kestrelvale Warehouse Assistant: a learning project for a fictional wholesaler. 
 - The reporter of a damage report is set by the code from the logged-in user; the model never provides it.
 - Never put real passwords in code, tests or docs; never read or commit `users.db`.
 - All SQL uses `?` parameters.
-- After tests that write to the database (`test_db.py`), run: `git restore kestrelvale_warehouse.db`
+- After tests that write to the database (`test_db.py`, and `test_tools.py`, which adds and removes a temporary product), run: `git restore kestrelvale_warehouse.db`
+- Permission checks run in the server-side handler before any change; hiding a button is not enough.
 - Ask before installing packages, committing or pushing.
 - Explain each change in Hungarian before making it.
 - Do not open `DC_database.ipynb`: it is an outdated notebook version. The `.py` files are the source of truth.

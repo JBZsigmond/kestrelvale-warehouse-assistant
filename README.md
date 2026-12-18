@@ -61,13 +61,16 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - Each logged-in user has their own chat history.
 - The reporter of a damage report is the logged-in user. It is filled in by the code, not by the model, so it cannot be changed by typing another name in the chat.
 - The terminal chat (`python bot.py`) has no login, so it cannot prepare damage reports.
+- Roles: both `staff` and `supervisor` can report damage in the chat. Only a `supervisor` can approve, reject or delete, and a supervisor cannot approve their own report (rejecting or deleting it is allowed). The check runs on the server before any change, so a denied click changes nothing and only shows a message.
 - This is a demo only and must not be used with real customer data.
 
 ### Known limitations
 
-- The pending damage reports are one shared queue: any logged-in user can approve or reject any report, including their own. The `role` column (`staff`, `supervisor`) is stored but not used yet.
+- The pending damage reports are one shared queue kept in memory: it is emptied when the app restarts, and the buttons always act on the first report.
+- The buttons are shown to every user; staff users get a "not allowed" message when they click them.
 - Several browser tabs logged in with the same username share one chat history.
 - Gradio serves the app over plain HTTP, so the login is only suitable on your own machine (`127.0.0.1`).
+- A supervisor's own report at the front of the queue blocks the reports behind it until another supervisor approves it or the owner rejects it.
 
 ## Data & limitations
 

@@ -1,9 +1,10 @@
 import gradio as gr
 
 import damage
-from auth import count_users, username_from_request, verify_login
+from auth import count_users, get_role, username_from_request, verify_login
 from bot import ask_with_memory
 from db import list_damage
+from permissions import guarded_approve, guarded_delete, guarded_reject
 
 histories = {}  # username -> that user's chat history
 
@@ -47,18 +48,27 @@ def saved_summary():
 def refresh_saved():
     return saved_summary()
 
-def delete_and_refresh(damage_id, confirmed):
-    message = damage.delete_entry(damage_id, confirmed)
+def current_user(request):
+    """(username, role) of the logged-in user; (None, None) if not logged in."""
+    username = username_from_request(request)
+    return username, get_role(username)
+
+
+def delete_and_refresh(damage_id, confirmed, request: gr.Request):
+    username, role = current_user(request)
+    message = guarded_delete(username, role, damage_id, confirmed)
     return message, saved_summary(), False
 
 
-def approve_and_refresh():
-    message = damage.approve_first()
+def approve_and_refresh(request: gr.Request):
+    username, role = current_user(request)
+    message = guarded_approve(username, role)
     return message, pending_summary()
 
 
-def reject_and_refresh():
-    message = damage.reject_first()
+def reject_and_refresh(request: gr.Request):
+    username, role = current_user(request)
+    message = guarded_reject(username, role)
     return message, pending_summary()
 
 

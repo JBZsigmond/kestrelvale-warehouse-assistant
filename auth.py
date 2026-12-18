@@ -93,6 +93,20 @@ def verify_login(username, password, db_path=USERS_DB_PATH):
     return check_password(password, row[0])
 
 
+def get_role(username, db_path=USERS_DB_PATH):
+    """The stored role of a user, or None for an unknown or empty username."""
+    if not username:
+        return None
+    conn = _connect(db_path)
+    try:
+        row = conn.execute(
+            "SELECT role FROM users WHERE username = ?", (username,)
+        ).fetchone()
+    finally:
+        conn.close()
+    return row[0] if row else None
+
+
 def count_users(db_path=USERS_DB_PATH):
     conn = _connect(db_path)
     try:
