@@ -57,7 +57,17 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 
 - The interface contains a chat window and a collapsible "Pending approvals" panel.
 - The bot only prepares the entry. A human then approves or rejects it with the buttons provided.
-- This is a demo only: it has no authentication, so it must not be used with real customer data.
+- A login is required. Users are stored in `users.db`, a separate SQLite file that is not in the repository. Passwords are stored only as salted scrypt hashes.
+- Each logged-in user has their own chat history.
+- The reporter of a damage report is the logged-in user. It is filled in by the code, not by the model, so it cannot be changed by typing another name in the chat.
+- The terminal chat (`python bot.py`) has no login, so it cannot prepare damage reports.
+- This is a demo only and must not be used with real customer data.
+
+### Known limitations
+
+- The pending damage reports are one shared queue: any logged-in user can approve or reject any report, including their own. The `role` column (`staff`, `supervisor`) is stored but not used yet.
+- Several browser tabs logged in with the same username share one chat history.
+- Gradio serves the app over plain HTTP, so the login is only suitable on your own machine (`127.0.0.1`).
 
 ## Data & limitations
 
@@ -95,13 +105,21 @@ Tested with Python 3.15.2 on Windows (PowerShell).
 
    If the key is ever leaked (committed, in a screenshot, pasted somewhere), delete it in Google AI Studio immediately, create a new one and update `.env`. **Removing it from the git history is not enough on its own.**
 
-4. Start the web interface:
+4. Create a login for the web interface:
+
+   ```
+   python create_user.py
+   ```
+
+   It asks for a username, a role (`staff` or `supervisor`) and the password twice. The password is not shown while you type. An existing username is never overwritten. Run it again for each user.
+
+5. Start the web interface:
 
    ```
    python app.py
    ```
 
-   Gradio prints a local address (usually `http://127.0.0.1:7860`). Open it in your browser.
+   Gradio prints a local address (usually `http://127.0.0.1:7860`). Open it in your browser and log in. If there are no users yet, `app.py` prints a warning.
    The first start takes a moment: the company policy PDF is split into chunks and embedded through the API when `rag.py` is imported, which also uses API quota.
 
 ### Optional

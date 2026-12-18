@@ -1,13 +1,19 @@
 import gradio as gr
 
 import damage
+from auth import count_users, username_from_request, verify_login
 from bot import ask_with_memory
 from db import list_damage
 
-history = [] 
+histories = {}  # username -> that user's chat history
 
-def chat(message, gradio_history):
-    answer = ask_with_memory(history, message)
+
+def chat(message, gradio_history, request: gr.Request):
+    username = username_from_request(request)
+    if username is None:
+        return "You are not logged in. Please log in and try again."
+    history = histories.setdefault(username, [])
+    answer = ask_with_memory(history, message, username)
     if answer is None:
         return "Please type a question."
     return answer
@@ -82,4 +88,7 @@ with gr.Blocks() as demo:
                      outputs=[delete_status, saved_box, confirm_box])
 
 if __name__ == "__main__":
-    demo.launch()
+    if count_users() == 0:
+        print("WARNING: users.db has no users, so nobody can log in. "
+              "Create one with: python create_user.py")
+    demo.launch(auth=verify_login)

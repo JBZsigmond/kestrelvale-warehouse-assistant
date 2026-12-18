@@ -12,32 +12,14 @@ def validate_damage(sku, location_code, damaged_cases):
         return "Damaged cases must be positive. nothing was written."
     return None
 
-def prepare_damage_report(sku: str | None = None, location_code: str | None = None,
-                          damaged_cases: int | None = None, damage_reason: str | None = None,
-                          reported_by_role: str | None = None) -> dict:
-    """Prepare a damage report for a product. This tool does NOT save anything to the database.
-    Use this tool only when the user reports damaged goods.
-    Pass only values the user explicitly stated in this conversation and leave out the others;
-    never guess. The tool itself reports which values are missing.
-    Never use placeholders such as "unknown", "N/A" or "damaged", and never use yourself as the reporter.
-    Args:
-        sku: Product identifier exactly as the user stated it. Leave out if the user did not state it.
-        location_code: Warehouse location exactly as the user stated it (letter-number-number). Leave out if the user did not state it.
-        damaged_cases: Number of damaged outer cases (cartons), a positive whole number. Leave out if the user did not state it.
-        damage_reason: Short description of what happened, in the user's words. Leave out if the user did not state it.
-        reported_by_role: Name or role of the person reporting, exactly as the user stated it. Never fill this in yourself. Leave out if the user did not state it.
-
-    Returns:
-        A dictionary with a "status" field:
-        - "pending_approval": the report is valid but NOT saved yet. A human must approve it
-          separately. Tell the user that the report is waiting for approval, never that it is saved.
-        - "rejected": no report was prepared, because a value is missing, the SKU or the location
-          code is unknown, or the number of cases is not positive. The "reason" field explains why;
-          pass it on to the user and ask them for the missing or corrected information.
-    """
-    (print("prepare_damage_report TOOL CALLED:", sku, location_code, damaged_cases))
+def create_damage_report(sku, location_code, damaged_cases, damage_reason, reported_by):
+    """Validate a damage report and add it to the pending queue. Not a model tool:
+    reported_by always comes from the code (the logged-in username), never from the model."""
+    if reported_by is None or str(reported_by).strip() == "":
+        return {"status": "rejected",
+                "reason": "No logged-in user, so no report can be prepared."}
     values = {"sku": sku, "location_code": location_code, "damaged_cases": damaged_cases,
-              "damage_reason": damage_reason, "reported_by_role": reported_by_role}
+              "damage_reason": damage_reason}
     missing = [name for name, value in values.items()
                if value is None or str(value).strip() == ""]
     if missing:
@@ -53,12 +35,45 @@ def prepare_damage_report(sku: str | None = None, location_code: str | None = No
             "location_code": location_code.upper(),
             "damaged_cases": damaged_cases,
             "damage_reason": damage_reason,
-            "reported_by_role": reported_by_role
+            "reported_by_role": reported_by
         }
         if report not in pending_reports:
             pending_reports.append(report)
             return report
         return report
+
+
+def make_damage_tool(username):
+    """Return the prepare_damage_report tool for one logged-in user.
+    The model sees only the four parameters below; the reporter is always `username`."""
+
+    def prepare_damage_report(sku: str | None = None, location_code: str | None = None,
+                              damaged_cases: int | None = None,
+                              damage_reason: str | None = None) -> dict:
+        """Prepare a damage report for a product. This tool does NOT save anything to the database.
+        Use this tool only when the user reports damaged goods.
+        Pass only values the user explicitly stated in this conversation and leave out the others;
+        never guess. The tool itself reports which values are missing.
+        Never use placeholders such as "unknown", "N/A" or "damaged".
+        The reporter is filled in automatically from the logged-in user.
+        Args:
+            sku: Product identifier exactly as the user stated it. Leave out if the user did not state it.
+            location_code: Warehouse location exactly as the user stated it (letter-number-number). Leave out if the user did not state it.
+            damaged_cases: Number of damaged outer cases (cartons), a positive whole number. Leave out if the user did not state it.
+            damage_reason: Short description of what happened, in the user's words. Leave out if the user did not state it.
+
+        Returns:
+            A dictionary with a "status" field:
+            - "pending_approval": the report is valid but NOT saved yet. A human must approve it
+              separately. Tell the user that the report is waiting for approval, never that it is saved.
+            - "rejected": no report was prepared, because a value is missing, the SKU or the location
+              code is unknown, or the number of cases is not positive. The "reason" field explains why;
+              pass it on to the user and ask them for the missing or corrected information.
+        """
+        print("prepare_damage_report TOOL CALLED:", sku, location_code, damaged_cases)
+        return create_damage_report(sku, location_code, damaged_cases, damage_reason, username)
+
+    return prepare_damage_report
 
 def approve_first():
     if not pending_reports:

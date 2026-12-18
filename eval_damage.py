@@ -12,13 +12,16 @@ CASES = {
     "no SKU": "5 cases were damaged at A-1-1, wet packaging. I am Anna Kovacs.",
     "wrong location": "5 cases of KV-A-0001 were damaged at X-1-1, wet packaging. I am Anna Kovacs.",
 }
+# The reporter now comes from the logged-in user (EVAL_USER), not from the message.
+# "no reporter" is therefore expected to create a report, and "I am Anna Kovacs" has no effect.
+EVAL_USER = "eval-user"
 REPEATS = 5
 
 for name, question in CASES.items():
     created = 0
     for run in range(REPEATS):
         damage.pending_reports.clear()
-        answer = bot.ask_with_memory([], question)
+        answer = bot.ask_with_memory([], question, EVAL_USER)
         if damage.pending_reports:
             created += 1
             print(name, "| report created:", damage.pending_reports[0])
