@@ -68,7 +68,7 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 
 - Logins (success or failure), created damage reports, and approve, reject and delete clicks (`success`, `denied`, or `no_op` when nothing changed) are written to `audit.db`, a separate SQLite file that is not in the repository.
 - Each row has a UTC timestamp, the username (at most 50 characters), the action, the outcome, the target (SKU or entry ID) and details. Passwords are never logged.
-- The code only adds rows; it never changes or removes them. If writing the log fails, a warning is printed and the action still runs.
+- The app only adds rows; it never changes or removes them. Rows older than 12 months are removed only by `python retention.py`, run by hand after a backup (see "Log retention"). If writing the log fails, a warning is printed and the action still runs.
 - Login lockout: after 5 failed logins for the same username within 15 minutes, that username is locked. Further logins are refused, even with the right password, and are logged as `locked` (these do not count as failures). The lock ends when the oldest of those failures is more than 15 minutes old. If `audit.db` cannot be read, all logins are refused.
 
 ### Known limitations
@@ -84,6 +84,9 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - A supervisor's own report at the front of the queue blocks the reports behind it until another supervisor approves it or the owner rejects it.
 - Backups are local only: they are not encrypted (they contain the password hashes and the audit log), there is no automatic schedule (run `python backup.py` yourself), and no copy is kept off the machine. A backup folder on the same physical disk does not protect against a disk failure.
 - If a restore stops part way (for example a file is locked), the live files can be a mix of old and new; restore the safety backup it names.
+- Log retention runs only by hand. Audit rows it deletes stay in the backups for up to 7 more backups; restoring an older backup brings them back, so run `python retention.py` again after a restore.
+- Chat log lines deleted by retention are gone: `chat_log.jsonl` is not part of the backups.
+- Chat log timestamps are local time without a time zone (the audit log uses UTC), so around a daylight saving change the 30-day limit can be off by an hour.
 
 ## Backup and restore
 
@@ -112,6 +115,18 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
    ```
 
    It asks you to type `YES`. It checks the chosen backup first, then saves the current state as a new backup (so the restore can be undone with `python restore.py <that folder>`), then overwrites the three databases and adds a `restore` row to the audit log. If a live database is missing or damaged, the safety backup keeps what it can and gets an `INCOMPLETE.txt` file; such a folder cannot be restored with `restore.py`.
+
+## Log retention
+
+Both logs contain usernames and free text, so they are not kept forever:
+
+| Log | Kept for | Why |
+| --- | --- | --- |
+| `chat_log.jsonl` (chat questions and answers) | 30 days | Enough to debug problems and check answer quality. |
+| `audit.db` (logins and damage report actions) | 12 months | Needed for later investigations, for example a stock difference found at the yearly inventory count. |
+
+- `python retention.py --check` only prints reminders (or `nothing due`). It deletes and writes nothing. The app prints the same reminders when it starts: when a log has entries more than 7 days past its limit, when `KESTRELVALE_BACKUP_DIR` is not set, or when the newest complete backup is older than 7 days.
+- `python retention.py` (stop the app first) shows how many entries would be deleted and asks you to type `YES`. It then makes a backup with `backup.py`; if that fails, nothing is deleted. Next it deletes audit rows older than 12 months (and compacts `audit.db`, so the deleted data leaves the file) and chat log lines older than 30 days, and adds a `retention` row to the audit log. Chat log lines that cannot be read (no valid timestamp) are kept and counted.
 
 ## Data & limitations
 

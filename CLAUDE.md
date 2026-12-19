@@ -3,7 +3,7 @@
 Kestrelvale Warehouse Assistant: a learning project for a fictional wholesaler. A Gemini chatbot answers stock, order and shipment questions from SQLite through tools, answers policy questions from a PDF (RAG), and prepares damage reports that a human approves.
 
 ## Files
-- `app.py`: Gradio web UI with login (chat with per-user history, approve/reject damage reports, delete saved entries)
+- `app.py`: Gradio web UI with login (chat with per-user history, approve/reject damage reports, delete saved entries); at start prints `retention.check_status()` reminders
 - `bot.py`: Gemini client, system instructions, per-call tool list, chat memory, logging (with username) to `chat_log.jsonl`; terminal chat (no login, no damage report tool)
 - `auth.py`: users in `users.db` (separate SQLite file, gitignored), scrypt password hashes, `create_user`, `verify_login`, `get_role`, `ALLOWED_ROLES`
 - `permissions.py`: `check_permission` (only supervisors approve/reject/delete; no approving your own report; default deny) and `guarded_*` wrappers that `app.py` calls before any change; they also write the audit log
@@ -11,11 +11,12 @@ Kestrelvale Warehouse Assistant: a learning project for a fictional wholesaler. 
 - `create_user.py`: run by hand to create a login (asks for the password with getpass)
 - `backup.py`: run by hand; copies the 3 DBs (`db.DB_PATH`, `auth.USERS_DB_PATH`, `audit.AUDIT_DB_PATH`, read at call time) with `Connection.backup()` into a UTC-timestamped folder under `KESTRELVALE_BACKUP_DIR` (fails closed if unset or inside the repo), runs `integrity_check`, keeps the newest 7. `allow_incomplete=True` (only for restore's safety backup) skips missing files, raw-copies damaged ones and writes `INCOMPLETE.txt`
 - `restore.py`: run by hand with a backup folder name; asks for `YES`, checks the backup, saves the current state first (no retention), restores with `Connection.backup()`, writes a `restore` audit row; refuses folders with `INCOMPLETE.txt`
+- `retention.py`: run by hand; asks for `YES`, runs `backup.run_backup()` first (fails closed), deletes audit rows older than 365 days (then `VACUUM`) and `chat_log.jsonl` lines older than 30 days (binary mode, kept lines byte for byte, temp file + `os.replace`), writes a `retention` audit row. `--check` / `check_status(now, environ)`: reminder texts only, never raises, never writes (audit.db opened `mode=ro`). `CHAT_LOG_PATH` must match `bot.py`. The only code that deletes audit rows
 - `tools.py`: read-only SQL tools the model calls
 - `damage.py`: damage report validation, pending queue, approve/reject/delete; `make_damage_tool(username)` builds the model tool, the reporter is always the logged-in user
 - `db.py`: SQLite access, including all writes to `damage_log`
 - `rag.py`: chunks and embeds the policy PDF at import, `search_policy`
-- `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`, `test_audit.py`, `test_rate_limit.py`, `test_backup.py`, `test_rag.py`: tests (plain scripts)
+- `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`, `test_audit.py`, `test_rate_limit.py`, `test_backup.py`, `test_retention.py`, `test_rag.py`: tests (plain scripts)
 - `eval_rag.py`: prints retrieval scores for sample questions
 - `eval_damage.py`: checks how often the model creates a damage report
 - `create_db.py`: regenerates the database from scratch (deletes the existing one after confirmation; order and shipment dates depend on the run date)
@@ -27,10 +28,11 @@ Kestrelvale Warehouse Assistant: a learning project for a fictional wholesaler. 
 - Tests: `python <test file>`, e.g. `python test_tools.py`
 - Never run `create_db.py` or `create_user.py`.
 - Never run backup.py or restore.py; they read users.db and audit.db and restore overwrites real data.
+- Never run retention.py, also not with --check; it reads audit.db and deletes real data.
 
 ## API quota
 - Uses quota: `app.py`, `bot.py`, `test_rag.py`, `eval_rag.py`, `eval_damage.py` (5 chat runs per active case). Anything importing `rag` or `bot` embeds the PDF at import.
-- No quota: `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`, `test_audit.py`, `test_rate_limit.py`, `test_backup.py`
+- No quota: `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`, `test_audit.py`, `test_rate_limit.py`, `test_backup.py`, `test_retention.py`
 
 ## Rules
 - Never read, print or commit `.env`.

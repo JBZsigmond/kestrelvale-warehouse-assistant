@@ -6,6 +6,7 @@ from auth import count_users, get_role, username_from_request
 from bot import ask_with_memory
 from db import list_damage
 from permissions import guarded_approve, guarded_delete, guarded_reject
+from retention import check_status
 
 LOGIN_MESSAGE = (
     f"After {MAX_FAILED_LOGINS} failed logins within {LOCKOUT_WINDOW_MINUTES} minutes, the username is locked "
@@ -106,4 +107,6 @@ if __name__ == "__main__":
     if count_users() == 0:
         print("WARNING: users.db has no users, so nobody can log in. "
               "Create one with: python create_user.py")
+    for warning in check_status():  # .env is already loaded by the bot import
+        print(f"WARNING: {warning}")
     demo.launch(auth=audited_login, auth_message=LOGIN_MESSAGE)
