@@ -17,12 +17,12 @@ from pathlib import Path
 
 import audit
 import auth
+import config
 import db
 
 ENV_VAR = "KESTRELVALE_BACKUP_DIR"
 TIMESTAMP_FORMAT = "%Y-%m-%d_%H%M%S"  # UTC, so names sort in time order all year
 BACKUP_NAME_RE = re.compile(r"\d{4}-\d{2}-\d{2}_\d{6}")  # used with fullmatch
-KEEP_BACKUPS = 7
 INCOMPLETE_FILE = "INCOMPLETE.txt"
 REPO_DIR = Path(__file__).resolve().parent
 
@@ -158,8 +158,11 @@ def list_backups(root):
     )
 
 
-def apply_retention(root, keep=KEEP_BACKUPS):
-    """Delete all but the newest `keep` backup folders. Anything else in root is left alone."""
+def apply_retention(root, keep=None):
+    """Delete all but the newest `keep` backup folders (default: config.KEEP_BACKUPS, read at call time).
+    Anything else in root is left alone."""
+    if keep is None:
+        keep = config.KEEP_BACKUPS
     backups = list_backups(root)
     old = backups[:-keep] if len(backups) > keep else []
     for folder in old:

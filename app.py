@@ -1,17 +1,34 @@
+import sys
+
+import config
+
+# Check the settings first: importing bot imports rag, which embeds the policy PDF (API quota).
+_config_errors = config.validate()
+if _config_errors:
+    print("Invalid settings in config.py, the app does not start:")
+    for _error in _config_errors:
+        print(f"  - {_error}")
+    sys.exit(1)
+
 import gradio as gr
 
 import damage
-from audit import LOCKOUT_WINDOW_MINUTES, MAX_FAILED_LOGINS, audited_login
+from audit import audited_login
 from auth import count_users, get_role, username_from_request
 from bot import ask_with_memory
 from db import list_damage
 from permissions import guarded_approve, guarded_delete, guarded_reject
 from retention import check_status
 
-LOGIN_MESSAGE = (
-    f"After {MAX_FAILED_LOGINS} failed logins within {LOCKOUT_WINDOW_MINUTES} minutes, the username is locked "
-    f"for up to {LOCKOUT_WINDOW_MINUTES} minutes. Wait and try again, or contact a supervisor if the problem continues."
-)
+
+def login_message():
+    return (
+        f"After {config.MAX_FAILED_LOGINS} failed logins within {config.LOCKOUT_WINDOW_MINUTES} minutes, "
+        f"the username is locked for up to {config.LOCKOUT_WINDOW_MINUTES} minutes. "
+        "Wait and try again, or contact a supervisor if the problem continues."
+    )
+
+
 histories = {}  # username -> that user's chat history
 
 
@@ -109,4 +126,4 @@ if __name__ == "__main__":
               "Create one with: python create_user.py")
     for warning in check_status():  # .env is already loaded by the bot import
         print(f"WARNING: {warning}")
-    demo.launch(auth=audited_login, auth_message=LOGIN_MESSAGE)
+    demo.launch(auth=audited_login, auth_message=login_message())

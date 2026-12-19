@@ -4,16 +4,26 @@ from google.genai import types
 from pypdf import PdfReader
 from dotenv import load_dotenv
 
+import config
+
+# Settings are checked before any chunking or embedding (API quota).
+_config_errors = config.validate()
+if _config_errors:
+    raise RuntimeError("Invalid settings in config.py: " + "; ".join(_config_errors))
+
 load_dotenv()
 
-reader = PdfReader("kestrelvale_company_base.pdf")
+# Read once at import: the query must be embedded with the same model as the chunks.
+embedding_model = config.EMBEDDING_MODEL
+
+reader = PdfReader(config.POLICY_PDF_PATH)
 text = ""
 for i, page in enumerate(reader.pages, start=1):
     page_text = page.extract_text()
     page_text = page_text.replace(f"Page {i}\n", "")
     text += page_text + "\n"
 
-size, overlap = 500, 100
+size, overlap = config.CHUNK_SIZE, config.CHUNK_OVERLAP
 step = size - overlap
 chunks = []
 for start in range(0, len(text), step):
@@ -21,7 +31,7 @@ for start in range(0, len(text), step):
 
 client = genai.Client()
 res = client.models.embed_content(
-    model="gemini-embedding-001",
+    model=embedding_model,
     contents=chunks,
     config=types.EmbedContentConfig(task_type="RETRIEVAL_DOCUMENT"),
 )
@@ -33,9 +43,11 @@ def cosine_similarity(a, b):
     norm_b = np.linalg.norm(b)
     return dot_product / (norm_a * norm_b)
 
-def search_chunks(question, k=3):
+def search_chunks(question, k=None):
+    if k is None:
+        k = config.TOP_K
     res_q = client.models.embed_content(
-        model="gemini-embedding-001",
+        model=embedding_model,
         contents=[question],
         config=types.EmbedContentConfig(task_type="RETRIEVAL_QUERY"),
     )
@@ -50,8 +62,6 @@ def search_chunks(question, k=3):
         results.append({"index": i, "score": score, "text": chunks[i]})
     return results
 
-MIN_SCORE = 0.65
-
 def search_policy(question: str) -> dict:
     """Use this if the user has questions about policies,
     procedures, deadlines, opening hours or delivery windows.
@@ -59,7 +69,7 @@ def search_policy(question: str) -> dict:
     """
     print("search_policy TOOL CALLED:", question)
     answer = search_chunks(question)
-    if answer[0]["score"] < MIN_SCORE:
+    if answer[0]["score"] < config.MIN_SCORE:
         return {"found": False, "message": "No relevant policy text found."}
     sources = [{"source": r["index"], "score": r["score"], "text": r["text"]} for r in answer]
     return {"sources": sources, "found": True}

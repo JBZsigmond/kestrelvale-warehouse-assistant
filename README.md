@@ -128,6 +128,10 @@ Both logs contain usernames and free text, so they are not kept forever:
 - `python retention.py --check` only prints reminders (or `nothing due`). It deletes and writes nothing. The app prints the same reminders when it starts: when a log has entries more than 7 days past its limit, when `KESTRELVALE_BACKUP_DIR` is not set, or when the newest complete backup is older than 7 days.
 - `python retention.py` (stop the app first) shows how many entries would be deleted and asks you to type `YES`. It then makes a backup with `backup.py`; if that fails, nothing is deleted. Next it deletes audit rows older than 12 months (and compacts `audit.db`, so the deleted data leaves the file) and chat log lines older than 30 days, and adds a `retention` row to the audit log. Chat log lines that cannot be read (no valid timestamp) are kept and counted.
 
+## Settings
+
+Values that may differ per customer are in `config.py`: login lockout, number of backups kept, retention days and reminders, the chat model and its retries, the policy PDF and the RAG settings (chunk size, overlap, number of chunks, minimum score). The numbers in this README are the default values; they can be changed in `config.py`. Each value has a short comment there. The app and the terminal chat check the settings when they start and do not start if a value is invalid.
+
 ## Data & limitations
 
 - All data is fictional (company, products, orders, policies).

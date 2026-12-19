@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 import audit
 import auth
+import config
 
 GOOD_PW = "test-only-pw-1"    # test values, not real passwords
 BAD_PW = "wrong-test-pw"
@@ -68,7 +69,7 @@ try:
     # --- after the window, login works again ---
     # boss failures were at 0, 1, 2, 3 and 11 s. At exactly 0 s + window the oldest one still
     # counts (5 failures, locked); one second later it drops out (4 failures, allowed).
-    window = audit.LOCKOUT_WINDOW_MINUTES * 60
+    window = config.LOCKOUT_WINDOW_MINUTES * 60
     assert login("boss", GOOD_PW, window) is False
     assert last_row()[4] == "locked"
     assert login("boss", GOOD_PW, window + 1) is True

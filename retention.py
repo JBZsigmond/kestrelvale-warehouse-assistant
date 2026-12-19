@@ -16,12 +16,10 @@ from datetime import datetime, timedelta, timezone
 
 import audit
 import backup
+import config
 from backup import BackupError
 
-CHAT_RETENTION_DAYS = 30      # chat log: debugging and quality checks
-AUDIT_RETENTION_DAYS = 365    # audit log: later investigations, e.g. stock differences
-OVERDUE_GRACE_DAYS = 7        # reminders start this many days after data is due for deletion
-BACKUP_REMINDER_DAYS = 7      # reminder when the newest complete backup is older than this
+# Retention periods and reminder limits are in config.py (read at call time).
 CHAT_LOG_PATH = "chat_log.jsonl"  # must match bot.py; read at call time, so tests can point it elsewhere
 
 RetentionResult = namedtuple("RetentionResult", "backup_name audit_deleted chat_deleted chat_invalid_kept")
@@ -37,12 +35,12 @@ def _resolve_now(now):
 
 def chat_cutoff(now=None):
     """Chat lines older than this are deleted."""
-    return _resolve_now(now) - timedelta(days=CHAT_RETENTION_DAYS)
+    return _resolve_now(now) - timedelta(days=config.CHAT_RETENTION_DAYS)
 
 
 def audit_cutoff(now=None):
     """Audit rows older than this are deleted. Text in audit.py's format, since rows are compared as text."""
-    return audit._timestamp(_resolve_now(now) - timedelta(days=AUDIT_RETENTION_DAYS))
+    return audit._timestamp(_resolve_now(now) - timedelta(days=config.AUDIT_RETENTION_DAYS))
 
 
 # --- chat log ---------------------------------------------------------------
@@ -184,7 +182,7 @@ def check_status(now=None, environ=None):
 
     try:
         _, _, oldest = scan_chat_log(chat_cutoff(now))
-        limit = CHAT_RETENTION_DAYS + OVERDUE_GRACE_DAYS
+        limit = config.CHAT_RETENTION_DAYS + config.OVERDUE_GRACE_DAYS
         if oldest is not None and oldest < now - timedelta(days=limit):
             warnings.append(f"chat log has entries older than {limit} days "
                             f"(oldest {oldest:%Y-%m-%d}); run: python retention.py")
@@ -197,7 +195,7 @@ def check_status(now=None, environ=None):
         else:
             with contextlib.closing(backup._connect_read_only(audit.AUDIT_DB_PATH)) as conn:
                 oldest_text = conn.execute("SELECT MIN(timestamp_utc) FROM audit_log").fetchone()[0]
-            limit = AUDIT_RETENTION_DAYS + OVERDUE_GRACE_DAYS
+            limit = config.AUDIT_RETENTION_DAYS + config.OVERDUE_GRACE_DAYS
             if oldest_text is not None and oldest_text < audit._timestamp(now - timedelta(days=limit)):
                 warnings.append(f"audit log has rows older than {limit} days "
                                 f"(oldest {oldest_text[:10]}); run: python retention.py")
@@ -221,8 +219,8 @@ def check_status(now=None, environ=None):
                 else:
                     newest = datetime.strptime(complete[-1].name, backup.TIMESTAMP_FORMAT)
                     newest = newest.replace(tzinfo=timezone.utc)
-                    if newest < now - timedelta(days=BACKUP_REMINDER_DAYS):
-                        warnings.append(f"newest backup is older than {BACKUP_REMINDER_DAYS} days "
+                    if newest < now - timedelta(days=config.BACKUP_REMINDER_DAYS):
+                        warnings.append(f"newest backup is older than {config.BACKUP_REMINDER_DAYS} days "
                                         f"({complete[-1].name} UTC); run: python backup.py")
     except Exception as error:
         warnings.append(f"could not check backups: {error}")
@@ -251,8 +249,8 @@ def main(argv=None):
     except (OSError, sqlite3.Error) as error:
         print(f"Retention FAILED: could not count old entries: {error}", file=sys.stderr)
         return 1
-    print(f"Would delete: {audit_rows} audit rows older than {AUDIT_RETENTION_DAYS} days, "
-          f"{chat_lines} chat log lines older than {CHAT_RETENTION_DAYS} days.")
+    print(f"Would delete: {audit_rows} audit rows older than {config.AUDIT_RETENTION_DAYS} days, "
+          f"{chat_lines} chat log lines older than {config.CHAT_RETENTION_DAYS} days.")
     print(f"Chat log lines without a usable timestamp (kept): {invalid}")
     if audit_rows == 0 and chat_lines == 0:
         print("Nothing to delete.")

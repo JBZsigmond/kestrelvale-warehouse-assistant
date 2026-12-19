@@ -5,11 +5,10 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 import auth
+import config
 
 AUDIT_DB_PATH = "audit.db"  # read at call time, so tests can point it elsewhere
 MAX_USERNAME_LENGTH = 50
-MAX_FAILED_LOGINS = 5         # this many failed logins for one username ...
-LOCKOUT_WINDOW_MINUTES = 15   # ... within this many minutes locks that username
 
 
 def _connect():
@@ -83,7 +82,7 @@ def _normalize_username(username):
 def _count_recent_failures(username, now=None):
     """Failed logins for this (normalized) username within the lockout window.
     'locked' rows do not count. Raises on database errors (the caller fails closed)."""
-    cutoff = _resolve_now(now) - timedelta(minutes=LOCKOUT_WINDOW_MINUTES)
+    cutoff = _resolve_now(now) - timedelta(minutes=config.LOCKOUT_WINDOW_MINUTES)
     conn = _connect()
     try:
         return conn.execute(
@@ -97,7 +96,7 @@ def _count_recent_failures(username, now=None):
 
 
 def _is_locked(username, now=None):
-    return _count_recent_failures(username, now) >= MAX_FAILED_LOGINS
+    return _count_recent_failures(username, now) >= config.MAX_FAILED_LOGINS
 
 
 # No lock around "count, check, log": Gradio 6.33 calls a plain (non-async) auth function
@@ -105,7 +104,7 @@ def _is_locked(username, now=None):
 # after another on the event loop. Revisit this if Gradio or the auth function changes.
 def audited_login(username, password, now=None):
     """Login check for demo.launch(auth=...). Logs success, failure or locked; never the password.
-    A username with MAX_FAILED_LOGINS failures in the last LOCKOUT_WINDOW_MINUTES is locked:
+    A username with config.MAX_FAILED_LOGINS failures in the last config.LOCKOUT_WINDOW_MINUTES is locked:
     the password is not checked at all. If the lockout check fails, the login is refused."""
     now = _resolve_now(now)
     # Gradio puts the typed name into the session token, so the password is checked for the
