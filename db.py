@@ -3,12 +3,13 @@ import sqlite3
 DB_PATH = "kestrelvale_warehouse.db"
 
 def run_query(sql, params=()):
-    conn = sqlite3.connect("kestrelvale_warehouse.db")
-    local_cur = conn.cursor()
-    local_cur.execute(sql, params)
-    result = local_cur.fetchall()
-    conn.close()
-    return result
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        local_cur = conn.cursor()
+        local_cur.execute(sql, params)
+        return local_cur.fetchall()
+    finally:
+        conn.close()
 
 def sku_exists(sku):
     sku = sku.upper()
