@@ -61,6 +61,9 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - The login page (`/login`) is a plain HTML form of the app itself, not Gradio's built-in login. A wrong password and an unknown username get the same message; a locked username gets its own message. After login the assistant opens at `/app/`.
 - The top of the page shows "Logged in as <name>" and a **Log out** button. Logging out ends only the session of that browser; other browsers or tabs logged in with the same username stay logged in. Opening `/logout` or `/app/logout` in the address bar does not log you out; it only shows a page with the button.
 - The session cookie (`kestrelvale_session`) is `HttpOnly`, `Secure` and `SameSite=Strict`, with no expiry date: the server decides when a session ends. Login and logout requests that a browser marks as coming from another website are refused.
+- Session time limits (defaults, see `config.py`): a session ends after 5 minutes without a user action, and 12 hours after login even if it is in use. User actions are sending a chat message, clicking a button and loading the page; the requests the page sends by itself in the background do not count. After a timeout, loading the page leads to the login page; a click on a page that is still open only shows an error, so reload the page and log in again.
+- The assistant page (`/app/`) is sent with `Cache-Control: no-store`. Some browsers (Chrome, for example) can still show the page again from their back/forward cache when you press Back after logging out, so the page carries a small script: when you leave the page and the browser keeps it in that cache, the script hides it, so it comes back hidden. When it comes back, the script asks the server whether you are still logged in and shows the page again only if you are. If you are not, or the server cannot be reached, it goes to the login page. The session cookie is also deleted when a timed-out browser is sent to the login page.
+- Gradio's run history is switched off: the inputs and outputs of the runs are not kept in the browser (on a shared computer the next person could read them), and no Hugging Face storage can be connected from the app, so warehouse data is not sent to an outside service. Gradio itself removes only the stored runs of the current server start, so on every page load the same script removes all run-history entries (`gradio:run-history:...`) from the browser's local storage; nothing else stored there is touched.
 - Each logged-in user has their own chat history.
 - The reporter of a damage report is the logged-in user. It is filled in by the code, not by the model, so it cannot be changed by typing another name in the chat.
 - The terminal chat (`python bot.py`) has no login, so it cannot prepare damage reports.
@@ -69,7 +72,7 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 
 ### Audit log
 
-- Logins (success, failure or locked), logouts (also when a new login in the same browser replaces an open session: details `replaced by new login`), created damage reports, and approve, reject and delete clicks (`success`, `denied`, or `no_op` when nothing changed) are written to `audit.db`, a separate SQLite file that is not in the repository.
+- Logins (success, failure or locked), logouts (also when a new login in the same browser replaces an open session: details `replaced by new login`), session timeouts (action `timeout`, outcome `idle` or `absolute`, details: the UTC time the session expired; a later logout or new login in that browser writes no logout row for it), created damage reports, and approve, reject and delete clicks (`success`, `denied`, or `no_op` when nothing changed) are written to `audit.db`, a separate SQLite file that is not in the repository.
 - Each row has a UTC timestamp, the username (at most 50 characters), the action, the outcome, the target (SKU or entry ID) and details. Passwords are never logged.
 - The app only adds rows; it never changes or removes them. Rows older than 12 months are removed only by `python retention.py`, run by hand after a backup (see "Log retention"). If writing the log fails, a warning is printed and the action still runs.
 - Login lockout: after 5 failed logins for the same username within 15 minutes, that username is locked. Further logins are refused, even with the right password, and are logged as `locked` (these do not count as failures). The lock ends when the oldest of those failures is more than 15 minutes old. If `audit.db` cannot be read, all logins are refused.
@@ -81,7 +84,10 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - Several browser tabs logged in with the same username share one chat history.
 - The app itself serves plain HTTP on `127.0.0.1:7860`, so without an HTTPS proxy in front of it (for example Tailscale Serve) the login is only suitable on your own machine. The session cookie is `Secure`: browsers keep it over HTTPS and on `http://localhost` / `http://127.0.0.1`; if a browser does not, login leads straight back to the login page.
 - Sessions are kept in memory: when the app restarts, everyone is logged out. For the same reason the server must run as a single process.
-- There is no session timeout yet: a session stays valid until logout or a restart.
+- There is no warning before a session times out. The `timeout` audit row is written only by the next request to the app (from any user), so it can appear later than the timeout itself; its details give the time the session really expired.
+- After a timeout, a page that is still open keeps showing what was on it (for example the chat) until the next click or reload; only the actions stop working.
+- When the page loses its connection to the server and reloads itself, that reload counts as a user action.
+- The Back-button check runs in the browser: with JavaScript switched off, or for the short moment before the script runs, a page shown again from the back/forward cache can still show its old content. Nothing on it works without a valid session.
 - Because the cookie is `SameSite=Strict`, opening the app from a link on another website (for example a chat message) shows the login page even if you are logged in; open it from a bookmark or the address bar instead.
 - The audit log can only be viewed outside the app (for example with an SQLite viewer). It is a plain local file, so anyone with access to the file could change it.
 - The login lockout is per username, not per IP address. Anyone who can reach the login page can lock out any username for 15 minutes by entering a wrong password 5 times, and there is no limit on how many different usernames one address can try.
@@ -134,7 +140,7 @@ Both logs contain usernames and free text, so they are not kept forever:
 
 ## Settings
 
-Values that may differ per customer are in `config.py`: login lockout, number of backups kept, retention days and reminders, the chat model and its retries, the policy PDF and the RAG settings (chunk size, overlap, number of chunks, minimum score). The numbers in this README are the default values; they can be changed in `config.py`. Each value has a short comment there. The app and the terminal chat check the settings when they start and do not start if a value is invalid.
+Values that may differ per customer are in `config.py`: login lockout, session time limits, number of backups kept, retention days and reminders, the chat model and its retries, the policy PDF and the RAG settings (chunk size, overlap, number of chunks, minimum score). The numbers in this README are the default values; they can be changed in `config.py`. Each value has a short comment there. The app and the terminal chat check the settings when they start and do not start if a value is invalid.
 
 ## Data & limitations
 

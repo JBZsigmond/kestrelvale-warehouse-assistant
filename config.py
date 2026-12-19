@@ -9,6 +9,11 @@ chunks and embeds the policy document. app.py and bot.py refuse to start if vali
 MAX_FAILED_LOGINS = 5          # failed logins for one username that lock it; whole number > 0
 LOCKOUT_WINDOW_MINUTES = 15    # minutes the failures are counted (and the lock lasts); > 0
 
+# --- Sessions ---
+IDLE_TIMEOUT_MINUTES = 5       # minutes without a user action (chat, button, page load) that end a session; > 0
+ABSOLUTE_TIMEOUT_HOURS = 12    # hours after login that end a session even if it is in use; > 0
+                               # IDLE_TIMEOUT_MINUTES must not be more than ABSOLUTE_TIMEOUT_HOURS * 60
+
 # --- Backup ---
 KEEP_BACKUPS = 7               # newest backup folders kept after each backup; older ones are deleted; > 0
 
@@ -32,7 +37,8 @@ CHUNK_OVERLAP = 100            # characters shared by neighbouring chunks; >= 0 
 TOP_K = 3                      # chunks returned per policy question; > 0
 MIN_SCORE = 0.65               # cosine similarity below this means "not found"; between 0 and 1
 
-_POSITIVE_INTS = ["MAX_FAILED_LOGINS", "LOCKOUT_WINDOW_MINUTES", "KEEP_BACKUPS",
+_POSITIVE_INTS = ["MAX_FAILED_LOGINS", "LOCKOUT_WINDOW_MINUTES",
+                  "IDLE_TIMEOUT_MINUTES", "ABSOLUTE_TIMEOUT_HOURS", "KEEP_BACKUPS",
                   "CHAT_RETENTION_DAYS", "AUDIT_RETENTION_DAYS", "BACKUP_REMINDER_DAYS",
                   "MAX_MESSAGES", "MAX_ATTEMPTS", "CHUNK_SIZE", "TOP_K"]
 _NON_NEGATIVE_INTS = ["OVERDUE_GRACE_DAYS", "CHUNK_OVERLAP"]
@@ -76,6 +82,11 @@ def validate():
     size, overlap = values["CHUNK_SIZE"], values["CHUNK_OVERLAP"]
     if _is_int(size) and _is_int(overlap) and overlap >= size:
         errors.append(f"CHUNK_OVERLAP ({overlap}) must be smaller than CHUNK_SIZE ({size})")
+
+    idle, absolute = values["IDLE_TIMEOUT_MINUTES"], values["ABSOLUTE_TIMEOUT_HOURS"]
+    if _is_int(idle) and _is_int(absolute) and idle > 0 and absolute > 0 and idle > absolute * 60:
+        errors.append(f"IDLE_TIMEOUT_MINUTES ({idle}) must not be more than "
+                      f"ABSOLUTE_TIMEOUT_HOURS * 60 ({absolute * 60})")
 
     waits, attempts = values["RETRY_WAIT_SECONDS"], values["MAX_ATTEMPTS"]
     if "RETRY_WAIT_SECONDS" in present:

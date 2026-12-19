@@ -78,12 +78,24 @@ assert errors_with(MAX_ATTEMPTS=4, RETRY_WAIT_SECONDS=[5, 15, 0]) == []
 assert errors_with(MAX_ATTEMPTS=1, RETRY_WAIT_SECONDS=[]) == []
 print("test RETRY_WAIT_SECONDS length and values OK")
 
+# --- session timeouts: whole numbers > 0, idle not longer than the absolute limit ---
+for name in ("IDLE_TIMEOUT_MINUTES", "ABSOLUTE_TIMEOUT_HOURS"):
+    assert name in config._POSITIVE_INTS
+    for bad in (0, -5, True, False, "5", 1.5, None):
+        assert_flagged(name, **{name: bad})
+assert_flagged("IDLE_TIMEOUT_MINUTES", IDLE_TIMEOUT_MINUTES=721, ABSOLUTE_TIMEOUT_HOURS=12)
+assert_flagged("IDLE_TIMEOUT_MINUTES", IDLE_TIMEOUT_MINUTES=61, ABSOLUTE_TIMEOUT_HOURS=1)
+assert errors_with(IDLE_TIMEOUT_MINUTES=720, ABSOLUTE_TIMEOUT_HOURS=12) == []
+assert errors_with(IDLE_TIMEOUT_MINUTES=1, ABSOLUTE_TIMEOUT_HOURS=1) == []
+print("test IDLE_TIMEOUT_MINUTES and ABSOLUTE_TIMEOUT_HOURS rules OK")
+
 assert config.validate() == []
 print("test all values restored after the checks OK")
 
 # --- a missing setting is reported, never raised ---
 CHECKED_NAMES = [
-    "MAX_FAILED_LOGINS", "LOCKOUT_WINDOW_MINUTES", "KEEP_BACKUPS",
+    "MAX_FAILED_LOGINS", "LOCKOUT_WINDOW_MINUTES", "IDLE_TIMEOUT_MINUTES", "ABSOLUTE_TIMEOUT_HOURS",
+    "KEEP_BACKUPS",
     "CHAT_RETENTION_DAYS", "AUDIT_RETENTION_DAYS", "OVERDUE_GRACE_DAYS", "BACKUP_REMINDER_DAYS",
     "CHAT_MODEL", "MAX_MESSAGES", "MAX_ATTEMPTS", "RETRY_WAIT_SECONDS",
     "POLICY_PDF_PATH", "EMBEDDING_MODEL", "CHUNK_SIZE", "CHUNK_OVERLAP", "TOP_K", "MIN_SCORE",
