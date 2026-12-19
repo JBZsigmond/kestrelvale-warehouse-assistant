@@ -1,15 +1,8 @@
-import hashlib
-
 import fixtures
 from db import sku_exists, location_exists, delete_damage, insert_damage, list_damage
+from fixtures import file_hash
 
 REAL_DB = "kestrelvale_warehouse.db"
-
-
-def file_hash(path):
-    with open(path, "rb") as file:
-        return hashlib.sha256(file.read()).hexdigest()
-
 
 real_db_before = file_hash(REAL_DB)
 original_path, temp_dir = fixtures.setup_test_db()

@@ -5,6 +5,7 @@ setup_test_db() builds it in a temporary folder with the real schema
 restores db.DB_PATH and deletes the folder. Call them with try/finally.
 Only get_connection and create_tables are used from create_db; main() is never called.
 """
+import hashlib
 import os
 import shutil
 import tempfile
@@ -154,3 +155,9 @@ def cleanup_test_db(original_path, temp_dir):
     """Restore db.DB_PATH and delete the temporary folder."""
     db.DB_PATH = original_path
     shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def file_hash(path):
+    """sha256 of a file's bytes; tests compare the real database before and after a run."""
+    with open(path, "rb") as file:
+        return hashlib.sha256(file.read()).hexdigest()

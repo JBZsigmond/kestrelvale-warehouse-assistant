@@ -25,14 +25,16 @@ def location_exists(location_code):
 
 def insert_damage(logged_at, sku, location_code, damaged_cases, damage_reason, reported_by_role):
     conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute(
-        "INSERT INTO damage_log (logged_at, sku, location_code, damaged_cases, damage_reason, reported_by_role) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (logged_at, sku, location_code, damaged_cases, damage_reason, reported_by_role)
-    )
-    conn.commit()
-    conn.close()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO damage_log (logged_at, sku, location_code, damaged_cases, damage_reason, reported_by_role) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (logged_at, sku, location_code, damaged_cases, damage_reason, reported_by_role)
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 def delete_damage(damage_id: int) -> bool:
     connection = sqlite3.connect(DB_PATH)

@@ -184,7 +184,7 @@ Tested with Python 3.15.2 on Windows (PowerShell).
 ### Optional
 
 - Terminal chat instead of the web interface: `python bot.py` (type `vége` to quit).
-- Tests are plain scripts, for example `python test_db.py`. Some of them write to `kestrelvale_warehouse.db`; restore it afterwards with `git restore kestrelvale_warehouse.db`.
+- Tests are plain scripts, for example `python test_db.py`. They run on their own temporary database (`fixtures.py`); only `test_smoke.py` reads `kestrelvale_warehouse.db`, read-only.
 - Regenerate the database:
 
   ```

@@ -11,19 +11,21 @@ import audit
 import auth
 import damage
 import db
+import fixtures
+from fixtures import file_hash
 from permissions import guarded_approve, guarded_delete
 
 TEST_PASSWORD = "test-only-pw-1"  # test value, not a real password
+REAL_DB = "kestrelvale_warehouse.db"
 
+real_db_before = file_hash(REAL_DB)
 temp_dir = tempfile.mkdtemp()
 original_audit_path = audit.AUDIT_DB_PATH
-original_db_path = db.DB_PATH
 original_users_path = auth.USERS_DB_PATH
 audit.AUDIT_DB_PATH = os.path.join(temp_dir, "audit.db")
 auth.USERS_DB_PATH = os.path.join(temp_dir, "users.db")
-temp_db = os.path.join(temp_dir, "warehouse.db")
-shutil.copyfile(original_db_path, temp_db)
-db.DB_PATH = temp_db
+original_db_path, fixture_dir = fixtures.setup_test_db()
+temp_db = db.DB_PATH  # the temporary fixture database
 
 
 def latest():
@@ -131,6 +133,9 @@ try:
 finally:
     audit.AUDIT_DB_PATH = original_audit_path
     auth.USERS_DB_PATH = original_users_path
-    db.DB_PATH = original_db_path
+    fixtures.cleanup_test_db(original_db_path, fixture_dir)
     damage.pending_reports.clear()
     shutil.rmtree(temp_dir, ignore_errors=True)
+
+assert file_hash(REAL_DB) == real_db_before
+print("test real database unchanged OK")

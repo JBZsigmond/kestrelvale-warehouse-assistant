@@ -16,7 +16,9 @@ Kestrelvale Warehouse Assistant: a learning project for a fictional wholesaler. 
 - `damage.py`: damage report validation, pending queue, approve/reject/delete; `make_damage_tool(username)` builds the model tool, the reporter is always the logged-in user
 - `db.py`: SQLite access, including all writes to `damage_log`
 - `rag.py`: chunks and embeds the policy PDF at import, `search_policy`
-- `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`, `test_audit.py`, `test_rate_limit.py`, `test_backup.py`, `test_retention.py`, `test_rag.py`: tests (plain scripts)
+- `fixtures.py`: not a test; `setup_test_db()` builds a small hand-made database in a temporary folder and points `db.DB_PATH` to it, `cleanup_test_db()` restores it, `file_hash()` gives a file's sha256. From `create_db.py` it imports only `get_connection` and `create_tables`; `main()` is never called
+- `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`, `test_audit.py`, `test_rate_limit.py`, `test_backup.py`, `test_retention.py`, `test_smoke.py`, `test_rag.py`: tests (plain scripts)
+- `test_smoke.py`: read-only invariant checks on the real database (no counts from the current data); fails if the file is missing, checks with sha256 that it did not change
 - `eval_rag.py`: prints retrieval scores for sample questions
 - `eval_damage.py`: checks how often the model creates a damage report
 - `create_db.py`: regenerates the database from scratch (deletes the existing one after confirmation; order and shipment dates depend on the run date)
@@ -27,12 +29,12 @@ Kestrelvale Warehouse Assistant: a learning project for a fictional wholesaler. 
 - Terminal chat: `python bot.py` (type `vége` to quit)
 - Tests: `python <test file>`, e.g. `python test_tools.py`
 - Never run `create_db.py` or `create_user.py`.
-- Never run backup.py or restore.py; they read users.db and audit.db and restore overwrites real data.
-- Never run retention.py, also not with --check; it reads audit.db and deletes real data.
+- Never run `backup.py` or `restore.py`; they read `users.db` and `audit.db` and restore overwrites real data.
+- Never run `retention.py`, also not with `--check`; it reads `audit.db` and deletes real data.
 
 ## API quota
 - Uses quota: `app.py`, `bot.py`, `test_rag.py`, `eval_rag.py`, `eval_damage.py` (5 chat runs per active case). Anything importing `rag` or `bot` embeds the PDF at import.
-- No quota: `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`, `test_audit.py`, `test_rate_limit.py`, `test_backup.py`, `test_retention.py`
+- No quota: `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`, `test_audit.py`, `test_rate_limit.py`, `test_backup.py`, `test_retention.py`, `test_smoke.py`
 
 ## Rules
 - Never read, print or commit `.env`.
@@ -41,7 +43,7 @@ Kestrelvale Warehouse Assistant: a learning project for a fictional wholesaler. 
 - Never put real passwords in code, tests or docs; never read or commit `users.db` or `audit.db`.
 - Tests that call the damage tool or `guarded_*` must point `audit.AUDIT_DB_PATH` (and `db.DB_PATH` when they write) to a temporary file, so no `audit.db` is created in the repo folder.
 - All SQL uses `?` parameters.
-- After tests that write to the database (`test_db.py`, and `test_tools.py`, which adds and removes a temporary product), run: `git restore kestrelvale_warehouse.db`
+- Tests use their own fixture database (fixtures.py); only test_smoke.py reads the real database, read-only.
 - Permission checks run in the server-side handler before any change; hiding a button is not enough.
 - Ask before installing packages, committing or pushing.
 - Explain each change in Hungarian before making it.

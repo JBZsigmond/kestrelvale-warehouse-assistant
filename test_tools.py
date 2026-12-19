@@ -1,20 +1,14 @@
-import hashlib
 import sqlite3
 
 import db
 import fixtures
+from fixtures import file_hash
 from tools import (
     find_product, check_stock, check_order, check_order_items, check_shipment,
     check_shipment_items, check_low_stock, check_stock_by_category
 )
 
 REAL_DB = "kestrelvale_warehouse.db"
-
-
-def file_hash(path):
-    with open(path, "rb") as file:
-        return hashlib.sha256(file.read()).hexdigest()
-
 
 real_db_before = file_hash(REAL_DB)
 original_path, temp_dir = fixtures.setup_test_db()
@@ -119,8 +113,9 @@ try:
     assert len(check_low_stock(100000)["items"]) == 6  # 6 products in fixtures.PRODUCTS
     print("test 27 OK")
 
-    # lowest totals in fixtures.INVENTORY: KV-E-0001 5, KV-A-0003 12
-    assert check_low_stock(100000)["items"][0]["quantity_cases"] <= check_low_stock(100000)["items"][1]["quantity_cases"]
+    # product totals in fixtures.INVENTORY, ascending: E-0001, A-0003, C-0002, A-0002, A-0001, C-0001
+    quantities = [item["quantity_cases"] for item in check_low_stock(100000)["items"]]
+    assert quantities == [5, 12, 18, 30, 75, 85]
     print("test 28 OK")
 
     assert check_low_stock(1)["found"] == False  # lowest product total is 5 (KV-E-0001)
@@ -141,7 +136,8 @@ try:
     print("test 33 OK")
 
     # category totals: Pantry Staples 117, Beverages 103, Household Essentials 5
-    assert check_stock_by_category("")["items"][0]["quantity_cases"] >= check_stock_by_category("")["items"][1]["quantity_cases"]
+    totals = [item["quantity_cases"] for item in check_stock_by_category("")["items"]]
+    assert totals == [117, 103, 5]
     print("test 34 OK")
 
     result = check_stock_by_category("")
