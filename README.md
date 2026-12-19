@@ -82,6 +82,36 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - The login lockout is per username, not per IP address. Anyone who can reach the login page can lock out any username for 15 minutes by entering a wrong password 5 times, and there is no limit on how many different usernames one address can try.
 - The login page does not show that a username is locked or how many attempts are left; Gradio's built-in login shows the same error for every failed login.
 - A supervisor's own report at the front of the queue blocks the reports behind it until another supervisor approves it or the owner rejects it.
+- Backups are local only: they are not encrypted (they contain the password hashes and the audit log), there is no automatic schedule (run `python backup.py` yourself), and no copy is kept off the machine. A backup folder on the same physical disk does not protect against a disk failure.
+- If a restore stops part way (for example a file is locked), the live files can be a mix of old and new; restore the safety backup it names.
+
+## Backup and restore
+
+`kestrelvale_warehouse.db`, `users.db` and `audit.db` can be backed up and restored with two scripts. Both copy with SQLite's own backup function, not by copying files, and check every copy with `PRAGMA integrity_check`.
+
+1. Create an empty folder **outside** the repository and set it in `.env` (see `.env.example`):
+
+   ```
+   KESTRELVALE_BACKUP_DIR=C:\path\outside\the\repo\kestrelvale-backups
+   ```
+
+   If the variable is missing, the folder does not exist or it is inside the repository, nothing is written and the script exits with code 1.
+
+2. Make a backup:
+
+   ```
+   python backup.py
+   ```
+
+   Each run makes a new folder named after the time in **UTC**, for example `2026-12-19_121530`. If any database is missing or any copy fails the check, the run fails and old backups are not touched. After a successful run only the newest 7 backup folders are kept; other files and folders in the backup folder are never deleted.
+
+3. Restore a backup (stop the app first; `Get-Process python` shows running Python processes):
+
+   ```
+   python restore.py 2026-12-19_121530
+   ```
+
+   It asks you to type `YES`. It checks the chosen backup first, then saves the current state as a new backup (so the restore can be undone with `python restore.py <that folder>`), then overwrites the three databases and adds a `restore` row to the audit log. If a live database is missing or damaged, the safety backup keeps what it can and gets an `INCOMPLETE.txt` file; such a folder cannot be restored with `restore.py`.
 
 ## Data & limitations
 

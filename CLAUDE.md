@@ -9,11 +9,13 @@ Kestrelvale Warehouse Assistant: a learning project for a fictional wholesaler. 
 - `permissions.py`: `check_permission` (only supervisors approve/reject/delete; no approving your own report; default deny) and `guarded_*` wrappers that `app.py` calls before any change; they also write the audit log
 - `audit.py`: append-only audit log in `audit.db` (separate SQLite file, gitignored): `log_event` (never raises), `list_events`, `audited_login` (the `auth=` function for Gradio). `AUDIT_DB_PATH` is read at call time; login lockout by username (`MAX_FAILED_LOGINS`, `LOCKOUT_WINDOW_MINUTES`)
 - `create_user.py`: run by hand to create a login (asks for the password with getpass)
+- `backup.py`: run by hand; copies the 3 DBs (`db.DB_PATH`, `auth.USERS_DB_PATH`, `audit.AUDIT_DB_PATH`, read at call time) with `Connection.backup()` into a UTC-timestamped folder under `KESTRELVALE_BACKUP_DIR` (fails closed if unset or inside the repo), runs `integrity_check`, keeps the newest 7. `allow_incomplete=True` (only for restore's safety backup) skips missing files, raw-copies damaged ones and writes `INCOMPLETE.txt`
+- `restore.py`: run by hand with a backup folder name; asks for `YES`, checks the backup, saves the current state first (no retention), restores with `Connection.backup()`, writes a `restore` audit row; refuses folders with `INCOMPLETE.txt`
 - `tools.py`: read-only SQL tools the model calls
 - `damage.py`: damage report validation, pending queue, approve/reject/delete; `make_damage_tool(username)` builds the model tool, the reporter is always the logged-in user
 - `db.py`: SQLite access, including all writes to `damage_log`
 - `rag.py`: chunks and embeds the policy PDF at import, `search_policy`
-- `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`, `test_audit.py`, `test_rate_limit.py`, `test_rag.py`: tests (plain scripts)
+- `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`, `test_audit.py`, `test_rate_limit.py`, `test_backup.py`, `test_rag.py`: tests (plain scripts)
 - `eval_rag.py`: prints retrieval scores for sample questions
 - `eval_damage.py`: checks how often the model creates a damage report
 - `create_db.py`: regenerates the database from scratch (deletes the existing one after confirmation; order and shipment dates depend on the run date)
@@ -24,10 +26,11 @@ Kestrelvale Warehouse Assistant: a learning project for a fictional wholesaler. 
 - Terminal chat: `python bot.py` (type `vége` to quit)
 - Tests: `python <test file>`, e.g. `python test_tools.py`
 - Never run `create_db.py` or `create_user.py`.
+- Never run backup.py or restore.py; they read users.db and audit.db and restore overwrites real data.
 
 ## API quota
 - Uses quota: `app.py`, `bot.py`, `test_rag.py`, `eval_rag.py`, `eval_damage.py` (5 chat runs per active case). Anything importing `rag` or `bot` embeds the PDF at import.
-- No quota: `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`, `test_audit.py`, `test_rate_limit.py`
+- No quota: `test_db.py`, `test_tools.py`, `test_damage.py`, `test_report.py`, `test_auth.py`, `test_permissions.py`, `test_audit.py`, `test_rate_limit.py`, `test_backup.py`
 
 ## Rules
 - Never read, print or commit `.env`.
