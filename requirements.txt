@@ -1,5 +1,8 @@
+fastapi==0.167.0
 google-genai==3.8.0
 gradio==6.33.0
 numpy==2.5.5
 pypdf==7.3.1
 python-dotenv==1.2.4
+python-multipart==0.0.34
+uvicorn==0.56.0

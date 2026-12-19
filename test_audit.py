@@ -109,6 +109,28 @@ try:
     assert latest()[2] == "x" * 50
     print("test long username cut to 50 characters OK")
 
+    # --- check_login: "success", "failure", "locked" ---
+    assert audit.check_login("boss", TEST_PASSWORD) == "success"
+    assert latest()[2:5] == ("boss", "login", "success")
+    assert audit.check_login("boss", "wrong-test-pw") == "failure"
+    assert audit.check_login("nobody", TEST_PASSWORD) == "failure"
+    auth.create_user("lockme", TEST_PASSWORD, "staff", db_path=auth.USERS_DB_PATH)
+    for _ in range(audit.config.MAX_FAILED_LOGINS):
+        assert audit.check_login("lockme", "wrong-test-pw") == "failure"
+    assert audit.check_login("lockme", TEST_PASSWORD) == "locked"
+    assert latest()[2:5] == ("lockme", "login", "locked")
+    print("test check_login returns success/failure/locked OK")
+
+    good_audit_path = audit.AUDIT_DB_PATH
+    audit.AUDIT_DB_PATH = os.path.join(temp_dir, "no_such_folder", "audit.db")
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        result = audit.check_login("boss", TEST_PASSWORD)
+    audit.AUDIT_DB_PATH = good_audit_path
+    assert result == "failure"
+    assert "login lockout check failed" in stderr.getvalue()
+    print("test check_login gives failure when the lockout check fails OK")
+
     # --- a broken audit log does not stop the action ---
     good_audit_path = audit.AUDIT_DB_PATH
     audit.AUDIT_DB_PATH = os.path.join(temp_dir, "no_such_folder", "audit.db")
@@ -128,7 +150,7 @@ try:
     public = sorted(name for name, obj in vars(audit).items()
                     if inspect.isfunction(obj) and obj.__module__ == "audit"
                     and not name.startswith("_"))
-    assert public == ["audited_login", "list_events", "log_event"]
+    assert public == ["audited_login", "check_login", "list_events", "log_event"]
     print("test audit module has no UPDATE/DELETE OK")
 finally:
     audit.AUDIT_DB_PATH = original_audit_path

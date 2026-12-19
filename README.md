@@ -58,6 +58,9 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - The interface contains a chat window and a collapsible "Pending approvals" panel.
 - The bot only prepares the entry. A human then approves or rejects it with the buttons provided.
 - A login is required. Users are stored in `users.db`, a separate SQLite file that is not in the repository. Passwords are stored only as salted scrypt hashes.
+- The login page (`/login`) is a plain HTML form of the app itself, not Gradio's built-in login. A wrong password and an unknown username get the same message; a locked username gets its own message. After login the assistant opens at `/app/`.
+- The top of the page shows "Logged in as <name>" and a **Log out** button. Logging out ends only the session of that browser; other browsers or tabs logged in with the same username stay logged in. Opening `/logout` or `/app/logout` in the address bar does not log you out; it only shows a page with the button.
+- The session cookie (`kestrelvale_session`) is `HttpOnly`, `Secure` and `SameSite=Strict`, with no expiry date: the server decides when a session ends. Login and logout requests that a browser marks as coming from another website are refused.
 - Each logged-in user has their own chat history.
 - The reporter of a damage report is the logged-in user. It is filled in by the code, not by the model, so it cannot be changed by typing another name in the chat.
 - The terminal chat (`python bot.py`) has no login, so it cannot prepare damage reports.
@@ -66,7 +69,7 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 
 ### Audit log
 
-- Logins (success or failure), created damage reports, and approve, reject and delete clicks (`success`, `denied`, or `no_op` when nothing changed) are written to `audit.db`, a separate SQLite file that is not in the repository.
+- Logins (success, failure or locked), logouts (also when a new login in the same browser replaces an open session: details `replaced by new login`), created damage reports, and approve, reject and delete clicks (`success`, `denied`, or `no_op` when nothing changed) are written to `audit.db`, a separate SQLite file that is not in the repository.
 - Each row has a UTC timestamp, the username (at most 50 characters), the action, the outcome, the target (SKU or entry ID) and details. Passwords are never logged.
 - The app only adds rows; it never changes or removes them. Rows older than 12 months are removed only by `python retention.py`, run by hand after a backup (see "Log retention"). If writing the log fails, a warning is printed and the action still runs.
 - Login lockout: after 5 failed logins for the same username within 15 minutes, that username is locked. Further logins are refused, even with the right password, and are logged as `locked` (these do not count as failures). The lock ends when the oldest of those failures is more than 15 minutes old. If `audit.db` cannot be read, all logins are refused.
@@ -76,11 +79,12 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - The pending damage reports are one shared queue kept in memory: it is emptied when the app restarts, and the buttons always act on the first report.
 - The buttons are shown to every user; staff users get a "not allowed" message when they click them.
 - Several browser tabs logged in with the same username share one chat history.
-- Gradio serves the app over plain HTTP, so the login is only suitable on your own machine (`127.0.0.1`).
+- The app itself serves plain HTTP on `127.0.0.1:7860`, so without an HTTPS proxy in front of it (for example Tailscale Serve) the login is only suitable on your own machine. The session cookie is `Secure`: browsers keep it over HTTPS and on `http://localhost` / `http://127.0.0.1`; if a browser does not, login leads straight back to the login page.
+- Sessions are kept in memory: when the app restarts, everyone is logged out. For the same reason the server must run as a single process.
+- There is no session timeout yet: a session stays valid until logout or a restart.
+- Because the cookie is `SameSite=Strict`, opening the app from a link on another website (for example a chat message) shows the login page even if you are logged in; open it from a bookmark or the address bar instead.
 - The audit log can only be viewed outside the app (for example with an SQLite viewer). It is a plain local file, so anyone with access to the file could change it.
-- Logouts are not logged.
 - The login lockout is per username, not per IP address. Anyone who can reach the login page can lock out any username for 15 minutes by entering a wrong password 5 times, and there is no limit on how many different usernames one address can try.
-- The login page does not show that a username is locked or how many attempts are left; Gradio's built-in login shows the same error for every failed login.
 - A supervisor's own report at the front of the queue blocks the reports behind it until another supervisor approves it or the owner rejects it.
 - Backups are local only: they are not encrypted (they contain the password hashes and the audit log), there is no automatic schedule (run `python backup.py` yourself), and no copy is kept off the machine. A backup folder on the same physical disk does not protect against a disk failure.
 - If a restore stops part way (for example a file is locked), the live files can be a mix of old and new; restore the safety backup it names.
@@ -182,7 +186,7 @@ Tested with Python 3.15.2 on Windows (PowerShell).
    python app.py
    ```
 
-   Gradio prints a local address (usually `http://127.0.0.1:7860`). Open it in your browser and log in. If there are no users yet, `app.py` prints a warning.
+   The app runs on `http://127.0.0.1:7860` (only on this machine). Open it in your browser: you are sent to the login page, and after login to the assistant at `/app/`. Use the **Log out** button at the top to log out. If there are no users yet, `app.py` prints a warning. If port 7860 is already in use, the app does not start.
    The first start takes a moment: the company policy PDF is split into chunks and embedded through the API when `rag.py` is imported, which also uses API quota.
 
 ### Optional

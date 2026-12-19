@@ -11,22 +11,15 @@ if _config_errors:
     sys.exit(1)
 
 import gradio as gr
+import uvicorn
 
 import damage
-from audit import audited_login
+import web_auth
 from auth import count_users, get_role, username_from_request
 from bot import ask_with_memory
 from db import list_damage
 from permissions import guarded_approve, guarded_delete, guarded_reject
 from retention import check_status
-
-
-def login_message():
-    return (
-        f"After {config.MAX_FAILED_LOGINS} failed logins within {config.LOCKOUT_WINDOW_MINUTES} minutes, "
-        f"the username is locked for up to {config.LOCKOUT_WINDOW_MINUTES} minutes. "
-        "Wait and try again, or contact a supervisor if the problem continues."
-    )
 
 
 histories = {}  # username -> that user's chat history
@@ -77,6 +70,10 @@ def current_user(request):
     return username, get_role(username)
 
 
+def show_user(request: gr.Request):
+    return web_auth.logged_in_html(username_from_request(request))
+
+
 def delete_and_refresh(damage_id, confirmed, request: gr.Request):
     username, role = current_user(request)
     message = guarded_delete(username, role, damage_id, confirmed)
@@ -97,6 +94,10 @@ def reject_and_refresh(request: gr.Request):
 
 with gr.Blocks() as demo:
     gr.Markdown("# Kestrelvale Warehouse Assistant")
+    with gr.Row():
+        user_html = gr.HTML()
+        gr.HTML(web_auth.LOGOUT_BUTTON_HTML)  # a real POST form to /logout (gr.HTML does not sanitize)
+    demo.load(show_user, outputs=[user_html])
     gr.ChatInterface(fn=chat)
     with gr.Accordion("Pending damage reports", open=True):
         pending_box = gr.Textbox(value=pending_summary(), lines=6,
@@ -126,4 +127,6 @@ if __name__ == "__main__":
               "Create one with: python create_user.py")
     for warning in check_status():  # .env is already loaded by the bot import
         print(f"WARNING: {warning}")
-    demo.launch(auth=audited_login, auth_message=login_message())
+    # One process only (workers=1, the default): sessions are kept in memory, see web_auth.py.
+    # Port 7860 stays: Tailscale Serve points to it.
+    uvicorn.run(web_auth.build_app(demo), host="127.0.0.1", port=7860)

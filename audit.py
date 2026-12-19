@@ -2,6 +2,7 @@
 Append-only: this module only inserts and reads rows."""
 import sqlite3
 import sys
+import threading
 from datetime import datetime, timedelta, timezone
 
 import auth
@@ -99,27 +100,37 @@ def _is_locked(username, now=None):
     return _count_recent_failures(username, now) >= config.MAX_FAILED_LOGINS
 
 
-# No lock around "count, check, log": Gradio 6.33 calls a plain (non-async) auth function
-# directly inside its async /login handler (gradio/routes.py, login()), so logins run one
-# after another on the event loop. Revisit this if Gradio or the auth function changes.
-def audited_login(username, password, now=None):
-    """Login check for demo.launch(auth=...). Logs success, failure or locked; never the password.
+# "Count, check, log" must not run for two logins at the same time, or parallel wrong
+# passwords could pass the limit. The web login handler runs in FastAPI's thread pool,
+# so this lock serializes the checks (one process only; see web_auth.py).
+_login_lock = threading.Lock()
+
+
+def check_login(username, password, now=None):
+    """Check a login and log it; never logs the password. Returns "success", "failure" or "locked".
     A username with config.MAX_FAILED_LOGINS failures in the last config.LOCKOUT_WINDOW_MINUTES is locked:
-    the password is not checked at all. If the lockout check fails, the login is refused."""
+    the password is not checked at all. If the lockout check fails, the result is "failure"
+    (login refused, no audit row, a warning is printed)."""
     now = _resolve_now(now)
-    # Gradio puts the typed name into the session token, so the password is checked for the
+    # The session carries the typed (stripped) name, so the password is checked for the
     # full name. The cut name is only for counting and logging; checking it instead would let
     # "<50-char user>X" log in as that user while the session carries a different name.
     full_name = str(username or "").strip()
     name = _normalize_username(full_name)
-    try:
-        locked = _is_locked(name, now)
-    except Exception as error:
-        print(f"WARNING: login lockout check failed, login refused: {error}", file=sys.stderr)
-        return False
-    if locked:
-        log_event(name, "login", "locked", now=now)
-        return False
-    ok = auth.verify_login(full_name, password, db_path=auth.USERS_DB_PATH)
-    log_event(name, "login", "success" if ok else "failure", now=now)
-    return ok
+    with _login_lock:
+        try:
+            locked = _is_locked(name, now)
+        except Exception as error:
+            print(f"WARNING: login lockout check failed, login refused: {error}", file=sys.stderr)
+            return "failure"
+        if locked:
+            log_event(name, "login", "locked", now=now)
+            return "locked"
+        ok = auth.verify_login(full_name, password, db_path=auth.USERS_DB_PATH)
+        log_event(name, "login", "success" if ok else "failure", now=now)
+        return "success" if ok else "failure"
+
+
+def audited_login(username, password, now=None):
+    """True only if check_login() returns "success"."""
+    return check_login(username, password, now) == "success"
