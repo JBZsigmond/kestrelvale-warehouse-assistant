@@ -50,10 +50,15 @@ def get_order_status(order_reference):
 
 def check_order(order_reference: str) -> dict:
     """Check this when searched by order reference for status. Reference format starts: ORD-*
-    Received means arrived, but not yet picked, Picked means ready for dispatch.
-    Dispatched means ready for delivery, Delivered means already delivered.
-    This is the status of the customers orders.
-    If found is False, we dont have that order
+    This is the status of the customer's order. Statuses, in workflow order:
+    Received: the order is in the system, picking has not started.
+    Picking: a warehouse operative is picking the order, not finished yet.
+    Picked: all items are picked, not yet moved to the outbound area.
+    Staged: picked goods are in the staging area at the outbound dock, waiting to be loaded.
+    Dispatched: loaded and handed over to the carrier; departure and arrival times depend
+    on the carrier's schedule, and we have no tracking or delivery time for it.
+    Delivered: delivered to the customer.
+    If found is False, we don't have that order.
     """
     print("check_order TOOL CALLED:", order_reference)
     order_reference = order_reference.upper()

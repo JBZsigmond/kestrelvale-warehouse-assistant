@@ -175,3 +175,12 @@ finally:
 
 assert file_hash(REAL_DB) == real_db_before
 print("test real database unchanged OK")
+
+doc = check_order.__doc__
+assert doc is not None
+ORDER_STATUSES = ["Received", "Picking", "Picked", "Staged", "Dispatched", "Delivered"]
+for status in ORDER_STATUSES:
+    assert status in doc, status  # every status is explained
+positions = [doc.index(status) for status in ORDER_STATUSES]
+assert positions == sorted(positions), positions  # in workflow order (first occurrence)
+print("test 39 OK")
