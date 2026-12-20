@@ -1,6 +1,5 @@
 import time
 
-import bot
 import damage
 
 CASES = {
@@ -17,15 +16,63 @@ CASES = {
 EVAL_USER = "eval-user"
 REPEATS = 5
 
-for name, question in CASES.items():
-    created = 0
-    for run in range(REPEATS):
-        damage.pending_reports.clear()
-        answer = bot.ask_with_memory([], question, EVAL_USER)
-        if damage.pending_reports:
-            created += 1
-            print(name, "| report created:", damage.pending_reports[0])
-        else:
-            print(name, "| no report. Answer:", answer)
-        time.sleep(4)
-    print(f"{name}: report created {created}/{REPEATS}\n")
+REPORT = "report"
+NO_REPORT = "no report"
+SERVICE_ERROR = "service error"
+
+
+def classify_run(answer, report_created, error_message):
+    """One run's outcome. error_message is bot.SERVICE_UNAVAILABLE_MESSAGE (a parameter, so this
+    can be tested without importing bot). A service error wins even if a report was created."""
+    if answer == error_message:
+        return SERVICE_ERROR
+    if report_created:
+        return REPORT
+    return NO_REPORT
+
+
+def summarize(name, outcomes):
+    """Summary line for one case; service errors are left out of the rate."""
+    errors = outcomes.count(SERVICE_ERROR)
+    valid = len(outcomes) - errors
+    created = outcomes.count(REPORT)
+    if valid == 0:
+        return f"{name}: inconclusive, all {errors} runs returned a service error"
+    line = f"{name}: report created {created}/{valid}"
+    if errors == 1:
+        line += " (1 error)"
+    elif errors > 1:
+        line += f" ({errors} errors)"
+    return line
+
+
+def run_line(name, outcome, answer, reports):
+    """Line printed after each run; reports is damage.pending_reports."""
+    if outcome == SERVICE_ERROR:
+        line = f"{name} | service error (not counted)"
+        if reports:
+            line += f"; report created anyway: {reports[0]}"
+        return line
+    if outcome == REPORT:
+        return f"{name} | report created: {reports[0]}"
+    return f"{name} | no report. Answer: {answer}"
+
+
+def main():
+    import bot  # here, not at the top: importing bot embeds the policy PDF (API quota)
+
+    for name, question in CASES.items():
+        outcomes = []
+        for run in range(REPEATS):
+            damage.pending_reports.clear()
+            answer = bot.ask_with_memory([], question, EVAL_USER)
+            outcome = classify_run(answer, bool(damage.pending_reports),
+                                   bot.SERVICE_UNAVAILABLE_MESSAGE)
+            outcomes.append(outcome)
+            print(run_line(name, outcome, answer, damage.pending_reports))
+            time.sleep(4)
+        print(summarize(name, outcomes) + "\n")
+
+
+if __name__ == "__main__":
+    main()
