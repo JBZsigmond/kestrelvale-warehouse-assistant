@@ -53,10 +53,10 @@ Sections:
 
 1. **Probléma:** what is wrong and where (`file:line`), 1-3 sentences.
 2. **Elvárt viselkedés:** the user's decisions and the error cases, with exact values where a test needs them.
-3. **Fájlok:** one line per file: what changes. Any other file: ask first.
+3. **Fájlok:** one line per file: what changes. If the change affects what is stored, logged or shown to the user, check whether `README.md` or `CLAUDE.md` describes it and include that file. Any other file: ask first.
 4. **Nem változhat:** only what this change could really break.
 5. **Tesztek:** quota-free, one line per case: input -> expected result. Do not repeat texts from section 2. All quota-free tests in `CLAUDE.md` must still pass.
-6. **Mutációs próbák:** 2-4 mutants, one line each: what to break -> which test must fail. Choose the ones that bring back the original bug or break a safety rule. The mutant must run and fail on an assertion; clear `__pycache__` between mutants and restore the code. If behaviour does not change, write one sentence on why none are needed.
+6. **Mutációs próbák:** 2-4 mutants, one line each: what to break -> which test must fail. Choose the ones that bring back the original bug or break a safety rule. The test scripts stop at the first failed assertion, so name the first case that fails. The mutant must run and fail on an assertion; clear `__pycache__` between mutants and restore the code. If behaviour does not change, write one sentence on why none are needed.
 7. **Munkamenet:** copy this in full: "Külön ágon dolgozz. Először csak javaslatot tegyél, és jelezd, ha a kód eltér a követelménytől. Ne módosíts, amíg a felhasználó jóvá nem hagyta. Kérdés nélkül ne commitolj, ne pusholj, ne telepíts csomagot, és ne futtass kvótát használó fájlt."
 
 ## Step 5: After the code block
