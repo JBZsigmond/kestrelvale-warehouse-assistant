@@ -36,6 +36,15 @@ def insert_damage(logged_at, sku, location_code, damaged_cases, damage_reason, r
     finally:
         conn.close()
 
+def get_damage(damage_id: int):
+    """One saved damage entry as a tuple, or None if there is no such entry."""
+    rows = run_query(
+        "SELECT logged_at, sku, location_code, damaged_cases, damage_reason, reported_by_role "
+        "FROM damage_log WHERE damage_id = ?", (damage_id,)
+    )
+    return rows[0] if rows else None
+
+
 def delete_damage(damage_id: int) -> bool:
     connection = sqlite3.connect(DB_PATH)
     try:

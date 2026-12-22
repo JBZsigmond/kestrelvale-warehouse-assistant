@@ -32,6 +32,27 @@ def latest():
     return audit.list_events(limit=1)[0]
 
 
+def add_entry(reason):
+    """Save one damage entry in the fixture database and return its ID."""
+    db.insert_damage("2026-01-01 00:00:00", "KV-A-0001", "A-1-1", 1, reason, "sam")
+    return db.list_damage(1)[0][0]
+
+
+def delete_with_broken_read(username, role, damage_id):
+    """guarded_delete while db.get_damage fails. Returns (message, error); one of them is None."""
+    def broken_read(_):
+        raise sqlite3.OperationalError("test read error")
+
+    original_get_damage = db.get_damage
+    db.get_damage = broken_read
+    try:
+        return guarded_delete(username, role, damage_id, True), None
+    except sqlite3.OperationalError as error:
+        return None, error
+    finally:
+        db.get_damage = original_get_damage
+
+
 try:
     # --- log_event / list_events ---
     audit.log_event("tester", "test_action", "success", target="T-1", details="hello")
@@ -90,6 +111,61 @@ try:
     guarded_delete("lead", "supervisor", saved_id, True)
     assert latest()[3:6] == ("delete", "no_op", str(saved_id))
     print("test delete denied/success/no_op logged OK")
+
+    # --- delete: the details show what was deleted, only when something was deleted ---
+    entry_id = add_entry("temp test row")
+    message, error = delete_with_broken_read("sam", "staff", entry_id)
+    assert error is None  # denied before anything is read
+    assert "supervisor" in message
+    assert latest()[2:7] == ("sam", "delete", "denied", str(entry_id), message)
+    print("test denied delete reads nothing and logs only the message OK")
+
+    message = guarded_delete("lead", "supervisor", entry_id, False)
+    assert message == "Tick the confirmation box first. Nothing was deleted."
+    assert latest()[2:7] == ("lead", "delete", "no_op", str(entry_id), message)
+    assert db.get_damage(entry_id) is not None
+    print("test unconfirmed delete logs only the message OK")
+
+    count_before = len(audit.list_events(limit=1000))
+    message, error = delete_with_broken_read("lead", "supervisor", entry_id)
+    assert isinstance(error, sqlite3.OperationalError)
+    assert db.get_damage(entry_id) is not None
+    assert len(audit.list_events(limit=1000)) == count_before
+    print("test failing read stops the delete OK")
+
+    message = guarded_delete("lead", "supervisor", float(entry_id), True)
+    assert message == f"Entry {entry_id} deleted."
+    assert latest()[2:7] == (
+        "lead", "delete", "success", str(entry_id),
+        "logged_at=2026-01-01 00:00:00; sku=KV-A-0001; location=A-1-1; cases=1; "
+        f"reporter=sam; reason='temp test row'; Entry {entry_id} deleted.")
+    print("test successful delete logs the whole entry OK")
+
+    message = guarded_delete("lead", "supervisor", entry_id, True)
+    assert message == f"No entry with ID {entry_id}. Nothing was deleted."
+    assert latest()[2:7] == ("lead", "delete", "no_op", str(entry_id), message)
+    message = guarded_delete("lead", "supervisor", None, True)
+    assert message == "Enter an ID."
+    assert latest()[2:7] == ("lead", "delete", "no_op", None, message)
+    print("test delete of a missing entry or without an ID logs only the message OK")
+
+    reason = "wet; cases=99\nsecond line"
+    guarded_delete("lead", "supervisor", add_entry(reason), True)
+    details = latest()[6]
+    assert f"reason={reason!r}" in details and "\n" not in details
+    print("test free text reason logged with repr OK")
+
+    entry_id = add_entry("temp test row")
+    good_audit_path = audit.AUDIT_DB_PATH
+    audit.AUDIT_DB_PATH = os.path.join(temp_dir, "no_such_folder", "audit.db")
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        message = guarded_delete("lead", "supervisor", entry_id, True)
+    audit.AUDIT_DB_PATH = good_audit_path
+    assert message == f"Entry {entry_id} deleted."
+    assert db.get_damage(entry_id) is None
+    assert "WARNING: audit log failed" in stderr.getvalue()
+    print("test failing audit log does not stop the delete OK")
 
     # --- login wrapper ---
     auth.create_user("boss", TEST_PASSWORD, "supervisor", db_path=auth.USERS_DB_PATH)

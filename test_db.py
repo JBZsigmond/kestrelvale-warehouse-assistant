@@ -1,5 +1,5 @@
 import fixtures
-from db import sku_exists, location_exists, delete_damage, insert_damage, list_damage
+from db import sku_exists, location_exists, delete_damage, get_damage, insert_damage, list_damage
 from fixtures import file_hash
 
 REAL_DB = "kestrelvale_warehouse.db"
@@ -21,8 +21,11 @@ try:
 
     insert_damage("2026-01-01 00:00:00", "KV-A-0001", "A-1-1", 1, "test", "picker")
     new_id = list_damage(1)[0][0]
+    assert get_damage(new_id) == ("2026-01-01 00:00:00", "KV-A-0001", "A-1-1", 1, "test", "picker")
+    assert get_damage(999) is None
     assert delete_damage(new_id) is True
     assert delete_damage(new_id) is False
+    assert get_damage(new_id) is None
     print("test 5 OK")
 
     assert location_exists("A-1-1") is True

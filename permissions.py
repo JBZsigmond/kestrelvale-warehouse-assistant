@@ -3,6 +3,7 @@ import threading
 
 import audit
 import damage
+import db
 
 SUPERVISOR = "supervisor"
 ACTIONS = ("approve", "reject", "delete")
@@ -33,6 +34,16 @@ def _first_report_details():
     details = (f"reporter={report['reported_by_role']}; sku={report['sku']}; "
                f"cases={report['damaged_cases']}")
     return report["sku"], details, report["reported_by_role"]
+
+
+def _entry_details(entry):
+    """Text of a saved entry for the audit log. The reason is free text, so it is
+    logged with repr(): the quotes show where it ends and line breaks are escaped."""
+    if entry is None:
+        return None
+    logged_at, sku, location, cases, reason, reporter = entry
+    return (f"logged_at={logged_at}; sku={sku}; location={location}; cases={cases}; "
+            f"reporter={reporter}; reason={reason!r}")
 
 
 def _with_message(details, message):
@@ -72,8 +83,11 @@ def guarded_delete(username, role, damage_id, confirmed):
         if not allowed:
             audit.log_event(username, "delete", "denied", target=target, details=message)
             return message
+        # Read before the delete: afterwards the content is gone.
+        entry = None if target is None else db.get_damage(target)
         result = damage.delete_entry(damage_id, confirmed)
         deleted = target is not None and result == f"Entry {target} deleted."
+        details = _with_message(_entry_details(entry), result) if deleted else result
         audit.log_event(username, "delete", "success" if deleted else "no_op",
-                        target=target, details=result)
+                        target=target, details=details)
         return result
