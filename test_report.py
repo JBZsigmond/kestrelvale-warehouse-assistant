@@ -1,6 +1,7 @@
 import inspect
 import os
 import shutil
+import sqlite3
 import tempfile
 
 import audit
@@ -152,9 +153,31 @@ def case_approve_with_warning():
     assert damage.pending_summary() == "No pending reports."
 
 
+def case_other_pending_reports():
+    create_damage_report("KV-A-0001", "A-3-1", 20, "wet", "anna")  # other product
+    create_damage_report("KV-A-0003", "A-1-1", 20, "wet", "anna")  # other location
+    result = report_damage(4)
+    assert "warning" not in result, result
+    assert "WARNING" not in panel()[2], panel()
+
+
+def case_two_inventory_rows():
+    conn = sqlite3.connect(db.DB_PATH)  # the temporary fixture database
+    try:
+        conn.execute("INSERT INTO inventory (sku, location_code, quantity_cases) VALUES (?, ?, ?)",
+                     ("KV-A-0003", "A-3-1", 8))
+        conn.commit()
+    finally:
+        conn.close()
+    assert "warning" not in report_damage(20), panel()  # 12 + 8
+    result = report_damage(1)
+    assert result.get("warning") == warning_text(21, 20), result
+
+
 WARNING_CASES = [case_no_stock_at_location, case_exactly_equal, case_one_more,
                  case_several_saved_entries, case_other_location_or_product,
-                 case_two_pending_reports, case_duplicate_report, case_approve_with_warning]
+                 case_two_pending_reports, case_duplicate_report, case_approve_with_warning,
+                 case_other_pending_reports, case_two_inventory_rows]
 
 audit_dir = tempfile.mkdtemp()
 audit.AUDIT_DB_PATH = os.path.join(audit_dir, "audit.db")
