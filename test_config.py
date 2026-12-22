@@ -1,4 +1,5 @@
 """Tests for config.py. No API quota: bot and rag are never imported (their source is only read as text)."""
+import ast
 import glob
 import os
 import shutil
@@ -89,13 +90,20 @@ assert errors_with(IDLE_TIMEOUT_MINUTES=720, ABSOLUTE_TIMEOUT_HOURS=12) == []
 assert errors_with(IDLE_TIMEOUT_MINUTES=1, ABSOLUTE_TIMEOUT_HOURS=1) == []
 print("test IDLE_TIMEOUT_MINUTES and ABSOLUTE_TIMEOUT_HOURS rules OK")
 
+# --- shutdown timeout: a whole number > 0 ---
+assert "SHUTDOWN_TIMEOUT_SECONDS" in config._POSITIVE_INTS
+for bad in (0, -1, True, False, 2.5, "10", None):
+    assert_flagged("SHUTDOWN_TIMEOUT_SECONDS", SHUTDOWN_TIMEOUT_SECONDS=bad)
+assert errors_with(SHUTDOWN_TIMEOUT_SECONDS=1) == []
+print("test SHUTDOWN_TIMEOUT_SECONDS rules OK")
+
 assert config.validate() == []
 print("test all values restored after the checks OK")
 
 # --- a missing setting is reported, never raised ---
 CHECKED_NAMES = [
     "MAX_FAILED_LOGINS", "LOCKOUT_WINDOW_MINUTES", "IDLE_TIMEOUT_MINUTES", "ABSOLUTE_TIMEOUT_HOURS",
-    "KEEP_BACKUPS",
+    "KEEP_BACKUPS", "SHUTDOWN_TIMEOUT_SECONDS",
     "CHAT_RETENTION_DAYS", "AUDIT_RETENTION_DAYS", "OVERDUE_GRACE_DAYS", "BACKUP_REMINDER_DAYS",
     "CHAT_MODEL", "MAX_MESSAGES", "MAX_ATTEMPTS", "RETRY_WAIT_SECONDS",
     "POLICY_PDF_PATH", "EMBEDDING_MODEL", "CHUNK_SIZE", "CHUNK_OVERLAP", "TOP_K", "MIN_SCORE",
@@ -128,6 +136,20 @@ for name in ("bot.py", "rag.py"):
                 "size, overlap = 500, 100"):
         assert old not in source, (name, old)
 print("test bot.py and rag.py have no hard-coded settings left OK")
+
+# --- app.py starts uvicorn with the shutdown limit (source only: importing app.py uses API quota) ---
+with open(os.path.join(REPO_DIR, "app.py"), encoding="utf-8") as file:
+    app_tree = ast.parse(file.read())
+runs = [node for node in ast.walk(app_tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "uvicorn.run"]
+assert len(runs) == 1
+options = {keyword.arg: ast.unparse(keyword.value) for keyword in runs[0].keywords}
+assert options.get("timeout_graceful_shutdown") == "config.SHUTDOWN_TIMEOUT_SECONDS", options
+assert options.get("host") == "'127.0.0.1'", options
+assert options.get("port") == "7860", options
+assert "workers" not in options and "reload" not in options, options
+assert None not in options, options  # no **kwargs that could add any of them
+print("test app.py passes the shutdown limit to uvicorn, same host, port and one process OK")
 
 # --- values are read at call time ---
 temp_dir = tempfile.mkdtemp()

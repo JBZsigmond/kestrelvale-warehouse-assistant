@@ -88,7 +88,7 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 
 ### Known limitations
 
-- The pending damage reports are one shared queue kept in memory: it is emptied when the app restarts, and the buttons always act on the first report.
+- The pending damage reports are one shared queue kept in memory: when the app is shut down, the reports still waiting for approval are lost. The buttons always act on the first report. On shutdown (Ctrl+C) the app waits at most 10 seconds for open connections, for example a page that is still open.
 - The buttons are shown to every user; staff users get a "not allowed" message when they click them.
 - Several browser tabs logged in with the same username share one chat history.
 - The app itself serves plain HTTP on `127.0.0.1:7860`, so without an HTTPS proxy in front of it (for example Tailscale Serve) the login is only suitable on your own machine. The session cookie is `Secure`: browsers keep it over HTTPS and on `http://localhost` / `http://127.0.0.1`; if a browser does not, login leads straight back to the login page.
@@ -151,7 +151,7 @@ Both logs contain usernames and free text, so they are not kept forever:
 
 ## Settings
 
-Values that may differ per customer are in `config.py`: login lockout, session time limits, number of backups kept, retention days and reminders, the chat model and its retries, the policy PDF and the RAG settings (chunk size, overlap, number of chunks, minimum score). The numbers in this README are the default values; they can be changed in `config.py`. Each value has a short comment there. The app and the terminal chat check the settings when they start and do not start if a value is invalid.
+Values that may differ per customer are in `config.py`: login lockout, session time limits, the shutdown wait, number of backups kept, retention days and reminders, the chat model and its retries, the policy PDF and the RAG settings (chunk size, overlap, number of chunks, minimum score). The numbers in this README are the default values; they can be changed in `config.py`. Each value has a short comment there. The app and the terminal chat check the settings when they start and do not start if a value is invalid.
 
 ## Data & limitations
 

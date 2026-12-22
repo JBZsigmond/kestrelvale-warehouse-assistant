@@ -129,4 +129,6 @@ if __name__ == "__main__":
         print(f"WARNING: {warning}")
     # One process only (workers=1, the default): sessions are kept in memory, see web_auth.py.
     # Port 7860 stays: Tailscale Serve points to it.
-    uvicorn.run(web_auth.build_app(demo), host="127.0.0.1", port=7860)
+    # Without a limit, Ctrl+C waits forever for the heartbeat connection of an open page.
+    uvicorn.run(web_auth.build_app(demo), host="127.0.0.1", port=7860,
+                timeout_graceful_shutdown=config.SHUTDOWN_TIMEOUT_SECONDS)

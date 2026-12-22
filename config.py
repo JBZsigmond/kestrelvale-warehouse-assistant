@@ -14,6 +14,9 @@ IDLE_TIMEOUT_MINUTES = 5       # minutes without a user action (chat, button, pa
 ABSOLUTE_TIMEOUT_HOURS = 12    # hours after login that end a session even if it is in use; > 0
                                # IDLE_TIMEOUT_MINUTES must not be more than ABSOLUTE_TIMEOUT_HOURS * 60
 
+# --- Server ---
+SHUTDOWN_TIMEOUT_SECONDS = 10  # seconds app.py waits for open connections after Ctrl+C; whole number > 0
+
 # --- Backup ---
 KEEP_BACKUPS = 7               # newest backup folders kept after each backup; older ones are deleted; > 0
 
@@ -40,7 +43,7 @@ MIN_SCORE = 0.65               # cosine similarity below this means "not found";
 _POSITIVE_INTS = ["MAX_FAILED_LOGINS", "LOCKOUT_WINDOW_MINUTES",
                   "IDLE_TIMEOUT_MINUTES", "ABSOLUTE_TIMEOUT_HOURS", "KEEP_BACKUPS",
                   "CHAT_RETENTION_DAYS", "AUDIT_RETENTION_DAYS", "BACKUP_REMINDER_DAYS",
-                  "MAX_MESSAGES", "MAX_ATTEMPTS", "CHUNK_SIZE", "TOP_K"]
+                  "MAX_MESSAGES", "MAX_ATTEMPTS", "CHUNK_SIZE", "TOP_K", "SHUTDOWN_TIMEOUT_SECONDS"]
 _NON_NEGATIVE_INTS = ["OVERDUE_GRACE_DAYS", "CHUNK_OVERLAP"]
 _TEXTS = ["CHAT_MODEL", "EMBEDDING_MODEL", "POLICY_PDF_PATH"]
 _OTHERS = ["MIN_SCORE", "RETRY_WAIT_SECONDS"]
