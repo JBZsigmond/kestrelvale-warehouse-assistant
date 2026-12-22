@@ -335,10 +335,27 @@ def case_same_stock_as_check_stock():
         assert check_available_stock(sku)["stock"] == check_stock(sku)["stock"], sku
 
 
+def case_damage_per_product():
+    add_damage("KV-A-0001", "A-1-1", 3)
+    add_damage("KV-A-0003", "A-3-1", 5)
+    result = check_available_stock("KV-A-0001")
+    assert result == expected("KV-A-0001", 75, 0, 3, 72, 0), result
+    result = check_available_stock("KV-A-0003")
+    assert result == expected("KV-A-0003", 12, 0, 5, 7, 0), result
+
+
+def case_equal_quantities():
+    for _ in range(2):
+        add_order("KV-A-0003", 2)
+        add_damage("KV-A-0003", "A-3-1", 3)
+    result = check_available_stock("KV-A-0003")
+    assert result == expected("KV-A-0003", 12, 4, 6, 2, 0), result
+
+
 CASES = [case_six_statuses, case_many_rows, case_reserved_equals_stock, case_reserved_shortage,
          case_damage_shortage, case_combined_shortage, case_pending_and_deleted_damage,
          case_unknown_sku, case_no_inventory_row, case_lower_case_sku,
-         case_same_stock_as_check_stock]
+         case_same_stock_as_check_stock, case_damage_per_product, case_equal_quantities]
 
 for number, case in enumerate(CASES, start=1):
     original_path, temp_dir = fixtures.setup_test_db()
@@ -359,4 +376,4 @@ tool_names = [
     if isinstance(node, ast.Assign) and node.targets[0].id == "READ_ONLY_TOOLS"
 ]
 assert len(tool_names) == 1 and "check_available_stock" in tool_names[0], tool_names
-print("test available T12 OK")
+print("test available T14 OK")

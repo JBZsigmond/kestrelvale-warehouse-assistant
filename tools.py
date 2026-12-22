@@ -66,7 +66,8 @@ def check_available_stock(sku: str) -> dict:
 def find_product(name: str) -> dict:
     """Search products by name. Use this when the user gives a product name
     (not a SKU). Returns matching products with their SKU. Use the SKU
-    with check_stock to look up stock."""
+    with check_stock for the total stock, or with check_available_stock for the
+    quantity available to sell."""
     print("find_product TOOL CALLED:", name)
     rows = run_query(
         """
