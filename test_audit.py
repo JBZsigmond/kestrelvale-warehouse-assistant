@@ -13,7 +13,7 @@ import damage
 import db
 import fixtures
 from fixtures import file_hash
-from permissions import guarded_approve, guarded_delete
+from permissions import guarded_approve, guarded_delete, guarded_reject
 
 TEST_PASSWORD = "test-only-pw-1"  # test value, not a real password
 REAL_DB = "kestrelvale_warehouse.db"
@@ -83,7 +83,7 @@ try:
     assert damage.pending_reports == pending_before
     _, _, username, action, outcome, target, details = latest()
     assert (username, action, outcome, target) == ("sam", "approve", "denied", "KV-A-0001")
-    assert "reporter=sam" in details and "cases=2" in details and message in details
+    assert details == f"reporter=sam; sku=KV-A-0001; cases=2; {message}"
     print("test denied approve logged, report unchanged OK")
 
     message = guarded_approve("lead", "supervisor")
@@ -91,12 +91,43 @@ try:
     assert damage.pending_reports == []
     _, _, username, action, outcome, target, details = latest()
     assert (username, action, outcome, target) == ("lead", "approve", "success", "KV-A-0001")
-    assert "reporter=sam" in details
+    assert details == f"reporter=sam; sku=KV-A-0001; cases=2; {message}"
     print("test allowed approve logged OK")
 
     guarded_approve("lead", "supervisor")
     assert latest()[3:5] == ("approve", "no_op")
     print("test approve on empty queue logged as no_op OK")
+
+    # --- reject: only a successful one logs the whole report ---
+    tool("KV-A-0001", "A-1-1", 2, "wet packaging")
+    pending_before = list(damage.pending_reports)
+    message = guarded_reject("sam", "staff")
+    assert latest()[2:7] == (
+        "sam", "reject", "denied", "KV-A-0001",
+        "reporter=sam; sku=KV-A-0001; cases=2; "
+        "Only a supervisor can reject reports. Nothing was changed.")
+    assert damage.pending_reports == pending_before
+    print("test denied reject logs as before OK")
+
+    message = guarded_reject("lead", "supervisor")
+    assert message == "Damage report rejected, nothing was written."
+    assert latest()[2:7] == (
+        "lead", "reject", "success", "KV-A-0001",
+        "sku=KV-A-0001; location=A-1-1; cases=2; reporter=sam; "
+        f"reason='wet packaging'; {message}")
+    assert damage.pending_reports == []
+    print("test successful reject logs the whole report OK")
+
+    reason = "wet; cases=99\nsecond line"
+    tool("KV-A-0001", "A-1-1", 2, reason)
+    guarded_reject("lead", "supervisor")
+    details = latest()[6]
+    assert f"reason={reason!r}" in details and "\n" not in details
+    print("test rejected free text reason logged with repr OK")
+
+    guarded_reject("lead", "supervisor")
+    assert latest()[2:7] == ("lead", "reject", "no_op", None, "No pending reports.")
+    print("test reject on empty queue logs only the message OK")
 
     # --- delete: denied, then success ---
     conn = sqlite3.connect(temp_db)
