@@ -26,7 +26,8 @@ BACKUP_NAME_RE = re.compile(r"\d{4}-\d{2}-\d{2}_\d{6}")  # used with fullmatch
 INCOMPLETE_FILE = "INCOMPLETE.txt"
 REPO_DIR = Path(__file__).resolve().parent
 
-BackupResult = namedtuple("BackupResult", "folder count deleted incomplete")
+BackupResult = namedtuple("BackupResult", "folder count deleted incomplete cleanup_errors")
+# cleanup_errors: [(folder name, reason)] for old backups that could not be deleted
 
 
 class BackupError(Exception):
@@ -158,24 +159,42 @@ def list_backups(root):
     )
 
 
-def apply_retention(root, keep=None):
+def apply_retention(root, keep=None, errors=None):
     """Delete all but the newest `keep` backup folders (default: config.KEEP_BACKUPS, read at call time).
-    Anything else in root is left alone."""
+    Anything else in root is left alone. Returns the names of the deleted folders.
+    errors: optional list; a folder that cannot be deleted is then added to it as (name, reason)
+    and the others are still tried. Without it the OSError is raised."""
     if keep is None:
         keep = config.KEEP_BACKUPS
     backups = list_backups(root)
     old = backups[:-keep] if len(backups) > keep else []
+    deleted = []
     for folder in old:
-        shutil.rmtree(folder)
-    return [folder.name for folder in old]
+        try:
+            shutil.rmtree(folder)
+        except OSError as error:
+            if errors is None:
+                raise
+            errors.append((folder.name, str(error)))
+        else:
+            deleted.append(folder.name)
+    return deleted
 
 
 def run_backup(now=None, environ=None, retention=True, allow_incomplete=False):
-    """One full backup run. Retention runs only after a successful backup."""
+    """One full backup run. Retention runs only after a successful backup; an old folder
+    that cannot be deleted does not make the run fail, it is listed in cleanup_errors."""
     root = get_backup_root(environ)
     folder, notes = create_backup(root, now=now, allow_incomplete=allow_incomplete)
-    deleted = apply_retention(root) if retention else []
-    return BackupResult(folder, len(list_backups(root)), deleted, notes)
+    cleanup_errors = []
+    deleted = apply_retention(root, errors=cleanup_errors) if retention else []
+    return BackupResult(folder, len(list_backups(root)), deleted, notes, cleanup_errors)
+
+
+def print_cleanup_warnings(cleanup_errors):
+    for name, reason in cleanup_errors:
+        print(f"WARNING: old backup {name} could not be deleted: {reason} "
+              "(the next backup tries again)", file=sys.stderr)
 
 
 def main():
@@ -189,6 +208,7 @@ def main():
     print(f"Backup saved to: {result.folder}")
     print(f"Backups now kept: {result.count}")
     print("Deleted old backups: " + (", ".join(result.deleted) if result.deleted else "none"))
+    print_cleanup_warnings(result.cleanup_errors)
     return 0
 
 

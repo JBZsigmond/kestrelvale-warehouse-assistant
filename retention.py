@@ -22,7 +22,8 @@ from backup import BackupError
 # Retention periods and reminder limits are in config.py (read at call time).
 CHAT_LOG_PATH = "chat_log.jsonl"  # must match bot.py; read at call time, so tests can point it elsewhere
 
-RetentionResult = namedtuple("RetentionResult", "backup_name audit_deleted chat_deleted chat_invalid_kept")
+RetentionResult = namedtuple("RetentionResult", "backup_name audit_deleted chat_deleted chat_invalid_kept "
+                                                "backup_cleanup_errors")
 
 
 class RetentionError(Exception):
@@ -153,7 +154,8 @@ def count_due(now=None):
 
 
 def run_retention(now=None, environ=None):
-    """Back up, then delete old audit rows and chat lines, then log the run. Fails closed on a failed backup."""
+    """Back up, then delete old audit rows and chat lines, then log the run. Fails closed on a failed backup.
+    An old backup folder that cannot be deleted is not a failed backup: see backup_cleanup_errors."""
     now = _resolve_now(now)
     try:
         saved = backup.run_backup(now=now, environ=environ)
@@ -168,7 +170,7 @@ def run_retention(now=None, environ=None):
             f"they are in backup {saved.folder.name}.") from error
     audit.log_event(getpass.getuser(), "retention", "success",
                     details=f"audit: {audit_deleted} rows, chat: {chat_deleted} lines", now=now)
-    return RetentionResult(saved.folder.name, audit_deleted, chat_deleted, invalid)
+    return RetentionResult(saved.folder.name, audit_deleted, chat_deleted, invalid, saved.cleanup_errors)
 
 
 # --- reminders --------------------------------------------------------------
@@ -269,6 +271,7 @@ def main(argv=None):
     print(f"Backup made: {result.backup_name}")
     print(f"Deleted: {result.audit_deleted} audit rows, {result.chat_deleted} chat log lines")
     print(f"Chat log lines without a usable timestamp (kept): {result.chat_invalid_kept}")
+    backup.print_cleanup_warnings(result.backup_cleanup_errors)
     return 0
 
 

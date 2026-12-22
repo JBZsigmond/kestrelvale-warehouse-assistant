@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
 
@@ -87,6 +88,49 @@ def listing():
     return sorted(os.listdir(live_dir))
 
 
+@contextlib.contextmanager
+def undeletable(name):
+    """shutil.rmtree removes one file of the backup folder `name`, then raises PermissionError
+    (as with a file in use). Other folders are deleted normally."""
+    original_rmtree = shutil.rmtree
+
+    def failing_rmtree(path, *args, **kwargs):
+        if os.path.basename(path) == name:
+            os.remove(os.path.join(path, "users.db"))
+            raise PermissionError(f"simulated: {name} is in use")
+        return original_rmtree(path, *args, **kwargs)
+
+    shutil.rmtree = failing_rmtree
+    try:
+        yield
+    finally:
+        shutil.rmtree = original_rmtree
+
+
+def run_main(module, root):
+    """module.main() without the real .env and with YES typed. Returns (exit code, stdout, stderr)."""
+    original_load_dotenv = dotenv.load_dotenv
+    original_argv = sys.argv
+    original_env = os.environ.get(backup.ENV_VAR)
+    stdout, stderr = io.StringIO(), io.StringIO()
+    dotenv.load_dotenv = lambda *args, **kwargs: False
+    sys.argv = [module.__name__ + ".py"]
+    module.input = lambda *args: "YES"
+    os.environ[backup.ENV_VAR] = root
+    try:
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = module.main()
+    finally:
+        dotenv.load_dotenv = original_load_dotenv
+        sys.argv = original_argv
+        del module.input
+        if original_env is None:
+            del os.environ[backup.ENV_VAR]
+        else:
+            os.environ[backup.ENV_VAR] = original_env
+    return code, stdout.getvalue(), stderr.getvalue()
+
+
 try:
     # --- audit cutoff uses audit.py's exact text format ---
     assert retention.audit_cutoff(NOW) == "2026-06-01T12:00:00+00:00"
@@ -158,6 +202,42 @@ try:
     assert read_bytes(retention.CHAT_LOG_PATH) == chat_before
     assert read_bytes(audit.AUDIT_DB_PATH) == audit_before
     print("test failed backup deletes nothing OK")
+
+    # --- an old backup cannot be deleted: retention still runs, main() prints the WARNING ---
+    make_live()
+    root = new_root("cleanup error")
+    audit.log_event("recent", "login", "success", now=NOW)  # audit.db must exist for the backups
+    old_backups = [datetime(2020, 1, 1, tzinfo=timezone.utc) + SECOND * index for index in range(8)]
+    for moment in old_backups:
+        backup.run_backup(now=moment, environ=env(root), retention=False)
+    stuck, other = (backup.backup_name(moment) for moment in old_backups[:2])
+    audit.log_event("old", "login", "failure", now=audit_cut - SECOND)
+    write_bytes(retention.CHAT_LOG_PATH, old + new)
+    with undeletable(stuck):
+        result = retention.run_retention(now=NOW, environ=env(root))
+    assert [name for name, _ in result.backup_cleanup_errors] == [stuck]
+    assert (result.audit_deleted, result.chat_deleted) == (1, 1)
+    assert [row[1] for row in audit_rows()] == ["recent", getpass.getuser()]
+    assert read_bytes(retention.CHAT_LOG_PATH) == new
+    left = [folder.name for folder in backup.list_backups(root)]
+    assert stuck in left and other not in left and result.backup_name in left
+
+    root = new_root("cleanup error main")  # main() uses the real time
+    for moment in old_backups:
+        backup.run_backup(now=moment, environ=env(root), retention=False)
+    real_now = datetime.now(timezone.utc)
+    audit.log_event("old", "login", "failure", now=real_now - timedelta(days=400))
+    recent_line = chat_line(real_now)
+    write_bytes(retention.CHAT_LOG_PATH, chat_line(real_now - timedelta(days=40)) + recent_line)
+    with undeletable(stuck):
+        code, out, err = run_main(retention, root)
+    assert code == 0, (code, out, err)
+    assert "Deleted: 1 audit rows, 1 chat log lines" in out
+    assert err.startswith(f"WARNING: old backup {stuck} could not be deleted: ")
+    assert len(err.splitlines()) == 1 and "FAILED" not in out + err
+    assert "old" not in [row[1] for row in audit_rows()]
+    assert read_bytes(retention.CHAT_LOG_PATH) == recent_line
+    print("test undeletable old backup does not stop retention, main prints WARNING OK")
 
     # --- check_status: nothing at the limits, all three one second later ---
     make_live()

@@ -94,7 +94,7 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - A supervisor's own report at the front of the queue blocks the reports behind it until another supervisor approves it or the owner rejects it.
 - Backups are local only: they are not encrypted (they contain the password hashes and the audit log), there is no automatic schedule (run `python backup.py` yourself), and no copy is kept off the machine. A backup folder on the same physical disk does not protect against a disk failure.
 - If a restore stops part way (for example a file is locked), the live files can be a mix of old and new; restore the safety backup it names.
-- Log retention runs only by hand. Audit rows it deletes stay in the backups for up to 7 more backups; restoring an older backup brings them back, so run `python retention.py` again after a restore.
+- Log retention runs only by hand. Audit rows it deletes stay in the backups for up to 7 more backups (longer if an old backup folder cannot be deleted; a `WARNING` names it); restoring an older backup brings them back, so run `python retention.py` again after a restore.
 - Chat log lines deleted by retention are gone: `chat_log.jsonl` is not part of the backups.
 - Chat log timestamps are local time without a time zone (the audit log uses UTC), so around a daylight saving change the 30-day limit can be off by an hour.
 
@@ -116,7 +116,7 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
    python backup.py
    ```
 
-   Each run makes a new folder named after the time in **UTC**, for example `2026-12-19_121530`. If any database is missing or any copy fails the check, the run fails and old backups are not touched. After a successful run only the newest 7 backup folders are kept; other files and folders in the backup folder are never deleted.
+   Each run makes a new folder named after the time in **UTC**, for example `2026-12-19_121530`. If any database is missing or any copy fails the check, the run fails and old backups are not touched. After a successful run only the newest 7 backup folders are kept; other files and folders in the backup folder are never deleted. If an old backup folder cannot be deleted (for example a file in it is open), the new backup is still good: the script prints a `WARNING` with the folder name, exits with code 0, and the next backup tries to delete the folder again. Such a folder may already be missing files; `restore.py` refuses it then.
 
 3. Restore a backup (stop the app first; `Get-Process python` shows running Python processes):
 
@@ -136,7 +136,7 @@ Both logs contain usernames and free text, so they are not kept forever:
 | `audit.db` (logins and damage report actions) | 12 months | Needed for later investigations, for example a stock difference found at the yearly inventory count. |
 
 - `python retention.py --check` only prints reminders (or `nothing due`). It deletes and writes nothing. The app prints the same reminders when it starts: when a log has entries more than 7 days past its limit, when `KESTRELVALE_BACKUP_DIR` is not set, or when the newest complete backup is older than 7 days.
-- `python retention.py` (stop the app first) shows how many entries would be deleted and asks you to type `YES`. It then makes a backup with `backup.py`; if that fails, nothing is deleted. Next it deletes audit rows older than 12 months (and compacts `audit.db`, so the deleted data leaves the file) and chat log lines older than 30 days, and adds a `retention` row to the audit log. Chat log lines that cannot be read (no valid timestamp) are kept and counted.
+- `python retention.py` (stop the app first) shows how many entries would be deleted and asks you to type `YES`. It then makes a backup with `backup.py`; if that fails, nothing is deleted. An old backup folder that cannot be deleted is only a `WARNING`; the run continues. Next it deletes audit rows older than 12 months (and compacts `audit.db`, so the deleted data leaves the file) and chat log lines older than 30 days, and adds a `retention` row to the audit log. Chat log lines that cannot be read (no valid timestamp) are kept and counted.
 
 ## Settings
 

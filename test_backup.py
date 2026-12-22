@@ -4,6 +4,7 @@ import io
 import os
 import shutil
 import sqlite3
+import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -142,6 +143,49 @@ def run_main_with_failing_second_restore_copy(root, name):
     return code, output.getvalue()
 
 
+@contextlib.contextmanager
+def undeletable(name):
+    """shutil.rmtree removes one file of the backup folder `name`, then raises PermissionError
+    (as with a file in use). Other folders are deleted normally."""
+    original_rmtree = shutil.rmtree
+
+    def failing_rmtree(path, *args, **kwargs):
+        if os.path.basename(path) == name:
+            os.remove(os.path.join(path, "users.db"))
+            raise PermissionError(f"simulated: {name} is in use")
+        return original_rmtree(path, *args, **kwargs)
+
+    shutil.rmtree = failing_rmtree
+    try:
+        yield
+    finally:
+        shutil.rmtree = original_rmtree
+
+
+def run_main(module, root):
+    """module.main() without the real .env and with YES typed. Returns (exit code, stdout, stderr)."""
+    original_load_dotenv = dotenv.load_dotenv
+    original_argv = sys.argv
+    original_env = os.environ.get(backup.ENV_VAR)
+    stdout, stderr = io.StringIO(), io.StringIO()
+    dotenv.load_dotenv = lambda *args, **kwargs: False
+    sys.argv = [module.__name__ + ".py"]
+    module.input = lambda *args: "YES"
+    os.environ[backup.ENV_VAR] = root
+    try:
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = module.main()
+    finally:
+        dotenv.load_dotenv = original_load_dotenv
+        sys.argv = original_argv
+        del module.input
+        if original_env is None:
+            del os.environ[backup.ENV_VAR]
+        else:
+            os.environ[backup.ENV_VAR] = original_env
+    return code, stdout.getvalue(), stderr.getvalue()
+
+
 try:
     # --- successful backup: 3 files with the known rows ---
     make_live()
@@ -167,6 +211,51 @@ try:
     for other in ("notes.txt", "manual copy", "2026-01-01_000000_old"):
         assert os.path.exists(os.path.join(root, other))
     print("test retention keeps 7 and leaves other entries OK")
+
+    # --- an old backup cannot be deleted: the backup is good, the other old one is deleted ---
+    make_live()
+    root = new_root("cleanup error")
+    for second in range(8):
+        backup.run_backup(now=at(second), environ=env(root), retention=False)
+    stuck, other = backup.backup_name(at(0)), backup.backup_name(at(1))
+    with undeletable(stuck):
+        result = backup.run_backup(now=at(8), environ=env(root))
+    check_known(result.folder)
+    assert result.deleted == [other]
+    assert [name for name, _ in result.cleanup_errors] == [stuck]
+    assert "is in use" in result.cleanup_errors[0][1]
+    assert names(root) == [stuck] + [backup.backup_name(at(second)) for second in range(2, 9)]
+    assert result.count == 8
+    print("test undeletable old backup is reported, the others are deleted OK")
+
+    # --- the next backup deletes the folder that stayed ---
+    result = backup.run_backup(now=at(9), environ=env(root))
+    assert result.deleted == [stuck, backup.backup_name(at(2))]
+    assert (result.cleanup_errors, result.count) == ([], 7)
+    print("test next backup deletes the leftover folder OK")
+
+    # --- main(): cleanup error -> exit 0 and WARNING; real backup error -> exit 1, nothing deleted ---
+    make_live()
+    root = new_root("cleanup error main")
+    old_names = [backup.backup_name(OLD_TIME + timedelta(seconds=second)) for second in range(8)]
+    for second in range(8):
+        backup.run_backup(now=OLD_TIME + timedelta(seconds=second), environ=env(root), retention=False)
+    saved_audit_path = audit.AUDIT_DB_PATH
+    audit.AUDIT_DB_PATH = os.path.join(live_dir, "does not exist.db")
+    try:
+        code, out, err = run_main(backup, root)
+    finally:
+        audit.AUDIT_DB_PATH = saved_audit_path
+    assert code == 1 and err.startswith("Backup FAILED: "), (code, out, err)
+    assert names(root) == old_names
+    with undeletable(old_names[0]):
+        code, out, err = run_main(backup, root)
+    assert code == 0, (code, out, err)
+    assert "Backup saved to: " in out and f"Deleted old backups: {old_names[1]}\n" in out
+    assert err.startswith(f"WARNING: old backup {old_names[0]} could not be deleted: ")
+    assert len(err.splitlines()) == 1
+    assert "FAILED" not in out + err
+    print("test main: cleanup error is a warning (exit 0), backup error is FAILED (exit 1) OK")
 
     # --- missing source: run fails, old backups untouched, no new folder ---
     make_live()
