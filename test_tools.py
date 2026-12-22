@@ -168,6 +168,36 @@ try:
         assert row[0]["quantity_cases"] == 0
         assert len(check_low_stock(100000)["items"]) == 7  # 6 fixture products + TEST_SKU
         print("test 38 OK")
+
+        # two categories without stock: one has a product but no inventory row, one has no product
+        NO_INVENTORY = "Test Category No Inventory"
+        NO_PRODUCT = "Test Category No Product"
+        conn.executemany(
+            "INSERT INTO categories (category_code, category_name, description) VALUES (?, ?, ?)",
+            [("Y", NO_PRODUCT, "test"), ("Z", NO_INVENTORY, "test")])
+        conn.execute(
+            "INSERT INTO products (sku, product_name, category_code, supplier_id, unit, price_gbp) VALUES (?, ?, ?, ?, ?, ?)",
+            ("ZZ-TEST-0002", "Temp product in a category without stock", "Z", 1, "case", 1.0))
+        conn.commit()
+
+        for name in (NO_INVENTORY, NO_PRODUCT):
+            result = check_stock_by_category(name)
+            assert result["found"] == True, result
+            assert result["items"] == [{"category_name": name, "quantity_cases": 0}], result
+        print("test 40 OK")
+
+        # descending by stock, equal stock by name
+        items = check_stock_by_category("")["items"]
+        assert [(item["category_name"], item["quantity_cases"]) for item in items] == [
+            ("Pantry Staples", 117), ("Beverages", 103), ("Household Essentials", 5),
+            (NO_INVENTORY, 0), (NO_PRODUCT, 0)], items
+        print("test 41 OK")
+
+        result = check_stock_by_category("xyz")
+        assert result["found"] == False
+        assert NO_INVENTORY in result["allowed_values"]
+        assert NO_PRODUCT in result["allowed_values"]
+        print("test 42 OK")
     finally:
         conn.close()
 finally:

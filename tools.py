@@ -214,13 +214,13 @@ def check_low_stock(threshold: int) -> dict:
 
 def stock_by_category(category_name):
     return run_query("""
-        SELECT c.category_name, SUM(i.quantity_cases)
-        FROM inventory i
-        JOIN products p ON i.sku = p.sku
-        Join categories c ON p.category_code = c.category_code
+        SELECT c.category_name, COALESCE(SUM(i.quantity_cases), 0)
+        FROM categories c
+        LEFT JOIN products p ON p.category_code = c.category_code
+        LEFT JOIN inventory i ON i.sku = p.sku
         WHERE c.category_name LIKE ?
         GROUP BY c.category_name
-        ORDER BY SUM(i.quantity_cases) DESC;
+        ORDER BY COALESCE(SUM(i.quantity_cases), 0) DESC, c.category_name;
     """, ("%" + category_name + "%",))
 
 def category_names():
@@ -231,6 +231,7 @@ def check_stock_by_category(category_name: str) -> dict:
     """Use this to check the total stock of a product category, in cases, summed across all locations.
     The category name is matched partially and ignoring case, so one search may match
     more than one category. Returns one entry per matching category.
+    A quantity of 0 means the category exists but has no stock.
     If no category matches, the result lists the valid category names in allowed_values;
     retry with one of them.
 
