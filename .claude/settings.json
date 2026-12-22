@@ -3,5 +3,8 @@
     "deny": [
       "Read(.env)"
     ]
+  },
+  "worktree": {
+    "baseRef": "head"
   }
 }
