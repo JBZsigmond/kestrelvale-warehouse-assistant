@@ -5,15 +5,32 @@ from db import run_query, sku_exists, location_exists, insert_damage, delete_dam
 
 pending_reports = []
 
+def location_warning(sku, location_code, damaged):
+    """Text asking to check the location: the product has no inventory row there.
+    Lists what is registered there and where the product is, rows with 0 cases included."""
+    here = run_query("SELECT i.sku, p.product_name, SUM(i.quantity_cases) FROM inventory i "
+                     "JOIN products p ON p.sku = i.sku WHERE i.location_code = ? "
+                     "GROUP BY i.sku, p.product_name ORDER BY i.sku", (location_code,))
+    places = run_query("SELECT location_code, SUM(quantity_cases) FROM inventory "
+                       "WHERE sku = ? GROUP BY location_code ORDER BY location_code", (sku,))
+    here_text = "; ".join(f"{other} {name} ({cases})" for other, name, cases in here)
+    places_text = "; ".join(f"{code} ({cases})" for code, cases in places)
+    return (f"Check the location {location_code}: {damaged} damaged cases of {sku}, "
+            f"which is not registered there. "
+            f"Registered at {location_code}: {here_text or 'nothing (empty location)'}. "
+            f"{sku} is registered at: {places_text or 'no location'}.")
+
 def stock_warning(sku, location_code):
-    """Text asking to check the stock, or None. A warning only: nothing is blocked.
+    """Text asking to check the location or the stock, or None. A warning only: nothing is blocked.
     Counts saved entries and all pending reports of this product at this location."""
     saved = run_query("SELECT COALESCE(SUM(damaged_cases), 0) FROM damage_log "
                       "WHERE sku = ? AND location_code = ?", (sku, location_code))[0][0]
     pending = sum(report["damaged_cases"] for report in pending_reports
                   if report["sku"] == sku and report["location_code"] == location_code)
-    stock = run_query("SELECT COALESCE(SUM(quantity_cases), 0) FROM inventory "
+    stock = run_query("SELECT SUM(quantity_cases) FROM inventory "
                       "WHERE sku = ? AND location_code = ?", (sku, location_code))[0][0]
+    if stock is None:  # no inventory row here; a row with 0 cases counts as registered
+        return location_warning(sku, location_code, saved + pending)
     if saved + pending <= stock:
         return None
     return (f"Check the stock at {location_code}: {saved + pending} damaged cases, "
@@ -105,7 +122,8 @@ def make_damage_tool(username):
               code is unknown, or the number of cases is not positive. The "reason" field explains why;
               pass it on to the user and ask them for the missing or corrected information.
             If the result has a "warning" field, the report is still prepared and waiting for
-            approval; always tell the user the warning with both numbers.
+            approval; always tell the user the whole warning. If it says to check the location,
+            ask the user to check where the goods are.
         """
         print("prepare_damage_report TOOL CALLED:", sku, location_code, damaged_cases)
 

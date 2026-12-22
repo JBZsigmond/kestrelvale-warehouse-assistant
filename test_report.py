@@ -91,6 +91,29 @@ def warning_text(damaged, stock, location_code="A-3-1"):
             f"system stock {stock} cases.")
 
 
+RICE_AT_A11 = "KV-A-0001 Long Grain White Rice (12 x 1kg) (20)"
+
+
+def location_text(damaged, location_code, here, places):
+    return (f"Check the location {location_code}: {damaged} damaged cases of KV-A-0003, "
+            f"which is not registered there. Registered at {location_code}: {here}. "
+            f"KV-A-0003 is registered at: {places}.")
+
+
+def execute(sql, params):
+    conn = sqlite3.connect(db.DB_PATH)  # the temporary fixture database
+    try:
+        conn.execute(sql, params)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def add_inventory(location_code, cases):
+    execute("INSERT INTO inventory (sku, location_code, quantity_cases) VALUES (?, ?, ?)",
+            ("KV-A-0003", location_code, cases))
+
+
 def panel():
     return damage.pending_summary().split("\n")
 
@@ -98,10 +121,11 @@ def panel():
 def case_no_stock_at_location():
     result = report_damage(3, "A-1-1")
     assert result["status"] == "pending_approval", result
-    assert result["warning"] == warning_text(3, 0, "A-1-1"), result
+    expected = location_text(3, "A-1-1", RICE_AT_A11, "A-3-1 (12)")
+    assert result["warning"] == expected, result
     assert "warning" not in pending_reports[0], list(pending_reports)
     assert panel() == ["1. KV-A-0003 | A-1-1 | 3 cases | wet | anna | WARNING: "
-                       + warning_text(3, 0, "A-1-1")], panel()
+                       + expected], panel()
 
 
 def case_exactly_equal():
@@ -162,22 +186,50 @@ def case_other_pending_reports():
 
 
 def case_two_inventory_rows():
-    conn = sqlite3.connect(db.DB_PATH)  # the temporary fixture database
-    try:
-        conn.execute("INSERT INTO inventory (sku, location_code, quantity_cases) VALUES (?, ?, ?)",
-                     ("KV-A-0003", "A-3-1", 8))
-        conn.commit()
-    finally:
-        conn.close()
+    add_inventory("A-3-1", 8)
     assert "warning" not in report_damage(20), panel()  # 12 + 8
     result = report_damage(1)
     assert result.get("warning") == warning_text(21, 20), result
 
 
+def case_empty_location():
+    execute("DELETE FROM inventory WHERE location_code = ?", ("A-1-2",))
+    result = report_damage(3, "A-1-2")
+    assert result.get("warning") == location_text(
+        3, "A-1-2", "nothing (empty location)", "A-3-1 (12)"), result
+
+
+def case_product_nowhere():
+    execute("DELETE FROM inventory WHERE sku = ?", ("KV-A-0003",))
+    result = report_damage(3, "A-1-1")
+    assert result.get("warning") == location_text(3, "A-1-1", RICE_AT_A11, "no location"), result
+
+
+def case_wrong_location_counts_saved():
+    save_entry(5, location_code="A-1-1")
+    result = report_damage(3, "A-1-1")
+    assert result.get("warning") == location_text(8, "A-1-1", RICE_AT_A11, "A-3-1 (12)"), result
+
+
+def case_zero_row_at_location():
+    execute("UPDATE inventory SET quantity_cases = 0 WHERE sku = ?", ("KV-A-0003",))
+    result = report_damage(3)
+    assert result.get("warning") == warning_text(3, 0), result
+
+
+def case_zero_row_elsewhere():
+    add_inventory("A-2-1", 0)
+    result = report_damage(3, "A-1-1")
+    assert result.get("warning") == location_text(
+        3, "A-1-1", RICE_AT_A11, "A-2-1 (0); A-3-1 (12)"), result
+
+
 WARNING_CASES = [case_no_stock_at_location, case_exactly_equal, case_one_more,
                  case_several_saved_entries, case_other_location_or_product,
                  case_two_pending_reports, case_duplicate_report, case_approve_with_warning,
-                 case_other_pending_reports, case_two_inventory_rows]
+                 case_other_pending_reports, case_two_inventory_rows,
+                 case_empty_location, case_product_nowhere, case_wrong_location_counts_saved,
+                 case_zero_row_at_location, case_zero_row_elsewhere]
 
 audit_dir = tempfile.mkdtemp()
 audit.AUDIT_DB_PATH = os.path.join(audit_dir, "audit.db")
