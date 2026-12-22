@@ -1,7 +1,10 @@
 {
   "permissions": {
     "deny": [
-      "Read(.env)"
+      "Read(.env)",
+      "Read(users.db)",
+      "Read(audit.db)",
+      "Read(chat_log.jsonl)"
     ]
   },
   "worktree": {
