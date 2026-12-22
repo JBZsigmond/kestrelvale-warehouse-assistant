@@ -109,9 +109,9 @@ def execute(sql, params):
         conn.close()
 
 
-def add_inventory(location_code, cases):
+def add_inventory(location_code, cases, sku="KV-A-0003"):
     execute("INSERT INTO inventory (sku, location_code, quantity_cases) VALUES (?, ?, ?)",
-            ("KV-A-0003", location_code, cases))
+            (sku, location_code, cases))
 
 
 def panel():
@@ -224,12 +224,23 @@ def case_zero_row_elsewhere():
         3, "A-1-1", RICE_AT_A11, "A-2-1 (0); A-3-1 (12)"), result
 
 
+def case_full_list_at_location():
+    add_inventory("A-1-1", 0, sku="KV-A-0002")
+    add_inventory("A-1-1", 5, sku="KV-A-0001")  # 20 + 5
+    add_inventory("A-3-1", 3)                   # 12 + 3
+    result = report_damage(3, "A-1-1")
+    here = ("KV-A-0001 Long Grain White Rice (12 x 1kg) (25); "
+            "KV-A-0002 Basmati Rice (12 x 1kg) (0)")
+    assert result.get("warning") == location_text(3, "A-1-1", here, "A-3-1 (15)"), result
+
+
 WARNING_CASES = [case_no_stock_at_location, case_exactly_equal, case_one_more,
                  case_several_saved_entries, case_other_location_or_product,
                  case_two_pending_reports, case_duplicate_report, case_approve_with_warning,
                  case_other_pending_reports, case_two_inventory_rows,
                  case_empty_location, case_product_nowhere, case_wrong_location_counts_saved,
-                 case_zero_row_at_location, case_zero_row_elsewhere]
+                 case_zero_row_at_location, case_zero_row_elsewhere,
+                 case_full_list_at_location]
 
 audit_dir = tempfile.mkdtemp()
 audit.AUDIT_DB_PATH = os.path.join(audit_dir, "audit.db")
