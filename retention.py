@@ -3,6 +3,7 @@
 Run by hand, with the app stopped:
     python retention.py           shows what would be deleted, asks YES, backs up, then deletes
     python retention.py --check   only prints reminders; deletes and writes nothing
+    python retention.py --compact only compacts audit.db (VACUUM), after a run that could not do it
 """
 import contextlib
 import getpass
@@ -13,6 +14,7 @@ import sys
 import tempfile
 from collections import namedtuple
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import audit
 import backup
@@ -23,7 +25,10 @@ from backup import BackupError
 CHAT_LOG_PATH = "chat_log.jsonl"  # must match bot.py; read at call time, so tests can point it elsewhere
 
 RetentionResult = namedtuple("RetentionResult", "backup_name audit_deleted chat_deleted chat_invalid_kept "
-                                                "backup_cleanup_errors")
+                                                "backup_cleanup_errors compact_error")
+# compact_error: None, or why audit.db could not be compacted after the rows were deleted
+NOT_COMPACTED = "audit.db was not compacted, so the deleted data can still be read in it."
+COMPACT_HINT = "Stop the app, then run: python retention.py --compact"
 
 
 class RetentionError(Exception):
@@ -129,7 +134,7 @@ def _count_old_audit_rows(cutoff_text):
 
 
 def delete_old_audit_rows(cutoff_text):
-    """DELETE rows older than cutoff_text, then VACUUM so the deleted data leaves the file. Returns the count."""
+    """DELETE rows older than cutoff_text. Returns the count. The data leaves the file only with compact_audit_db()."""
     if not os.path.isfile(audit.AUDIT_DB_PATH):
         raise RetentionError(f"{audit.AUDIT_DB_PATH} not found. Nothing was deleted.")
     try:
@@ -138,12 +143,24 @@ def delete_old_audit_rows(cutoff_text):
                 deleted = conn.execute(
                     "DELETE FROM audit_log WHERE timestamp_utc < ?", (cutoff_text,)
                 ).rowcount
-            conn.execute("VACUUM")
     except sqlite3.OperationalError as error:
         if "locked" in str(error) or "busy" in str(error):
             raise RetentionError(f"{audit.AUDIT_DB_PATH} is locked. Stop the app first.") from error
         raise
     return deleted
+
+
+def compact_audit_db():
+    """VACUUM audit.db, so deleted rows also leave the file. Deletes no rows, never creates the file.
+    Always runs the VACUUM: after few deleted rows freelist_count is 0, but their text is still in the file."""
+    if not os.path.isfile(audit.AUDIT_DB_PATH):
+        raise RetentionError(f"{audit.AUDIT_DB_PATH} not found. Nothing was compacted.")
+    try:
+        uri = Path(audit.AUDIT_DB_PATH).resolve().as_uri() + "?mode=rw"
+        with contextlib.closing(sqlite3.connect(uri, uri=True)) as conn:
+            conn.execute("VACUUM")
+    except sqlite3.Error as error:
+        raise RetentionError(f"{audit.AUDIT_DB_PATH} could not be compacted: {error}.") from error
 
 
 def count_due(now=None):
@@ -155,22 +172,33 @@ def count_due(now=None):
 
 def run_retention(now=None, environ=None):
     """Back up, then delete old audit rows and chat lines, then log the run. Fails closed on a failed backup.
-    An old backup folder that cannot be deleted is not a failed backup: see backup_cleanup_errors."""
+    An old backup folder that cannot be deleted is not a failed backup: see backup_cleanup_errors.
+    If only compacting audit.db fails, the run continues and is logged as "incomplete": see compact_error."""
     now = _resolve_now(now)
     try:
         saved = backup.run_backup(now=now, environ=environ)
     except (BackupError, OSError, sqlite3.Error) as error:
         raise RetentionError(f"Backup failed, nothing was deleted: {error}") from error
     audit_deleted = delete_old_audit_rows(audit_cutoff(now))
+    compact_error = None
+    try:
+        compact_audit_db()
+    except RetentionError as error:
+        compact_error = str(error)
     try:
         chat_deleted, invalid = delete_old_chat_lines(chat_cutoff(now))
     except (RetentionError, OSError) as error:
         raise RetentionError(
             f"{error} Audit rows were already deleted ({audit_deleted}); "
-            f"they are in backup {saved.folder.name}.") from error
-    audit.log_event(getpass.getuser(), "retention", "success",
-                    details=f"audit: {audit_deleted} rows, chat: {chat_deleted} lines", now=now)
-    return RetentionResult(saved.folder.name, audit_deleted, chat_deleted, invalid, saved.cleanup_errors)
+            f"they are in backup {saved.folder.name}."
+            + (f" {NOT_COMPACTED} {compact_error} {COMPACT_HINT}" if compact_error else "")) from error
+    details = f"audit: {audit_deleted} rows, chat: {chat_deleted} lines"
+    if compact_error:
+        details += ", audit.db not compacted"
+    audit.log_event(getpass.getuser(), "retention", "incomplete" if compact_error else "success",
+                    details=details, now=now)
+    return RetentionResult(saved.folder.name, audit_deleted, chat_deleted, invalid,
+                           saved.cleanup_errors, compact_error)
 
 
 # --- reminders --------------------------------------------------------------
@@ -241,8 +269,17 @@ def main(argv=None):
         if not warnings:
             print("nothing due")
         return 0
+    if argv == ["--compact"]:
+        try:
+            compact_audit_db()
+        except RetentionError as error:
+            print(f"Compact FAILED: {error}", file=sys.stderr)
+            return 1
+        audit.log_event(getpass.getuser(), "retention", "compacted")
+        print(f"Compacted: {audit.AUDIT_DB_PATH}")
+        return 0
     if argv:
-        print("Usage: python retention.py [--check]", file=sys.stderr)
+        print("Usage: python retention.py [--check | --compact]", file=sys.stderr)
         return 1
 
     now = _resolve_now(None)
@@ -272,6 +309,10 @@ def main(argv=None):
     print(f"Deleted: {result.audit_deleted} audit rows, {result.chat_deleted} chat log lines")
     print(f"Chat log lines without a usable timestamp (kept): {result.chat_invalid_kept}")
     backup.print_cleanup_warnings(result.backup_cleanup_errors)
+    if result.compact_error:
+        print(f"Retention INCOMPLETE: {result.audit_deleted} audit rows were deleted. "
+              f"{NOT_COMPACTED} {result.compact_error} {COMPACT_HINT}", file=sys.stderr)
+        return 1
     return 0
 
 

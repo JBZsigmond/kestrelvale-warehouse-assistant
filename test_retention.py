@@ -107,14 +107,32 @@ def undeletable(name):
         shutil.rmtree = original_rmtree
 
 
-def run_main(module, root):
-    """module.main() without the real .env and with YES typed. Returns (exit code, stdout, stderr)."""
+@contextlib.contextmanager
+def failing_sql(keyword, message):
+    """Every SQL statement that starts with keyword raises OperationalError(message); others run normally."""
+    original_connect = sqlite3.connect
+
+    class FailingConnection(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql.lstrip().upper().startswith(keyword):
+                raise sqlite3.OperationalError(message)
+            return super().execute(sql, *args)
+
+    sqlite3.connect = lambda *args, **kwargs: original_connect(*args, factory=FailingConnection, **kwargs)
+    try:
+        yield
+    finally:
+        sqlite3.connect = original_connect
+
+
+def run_main(module, root, *args):
+    """module.main() with args, without the real .env and with YES typed. Returns (exit code, stdout, stderr)."""
     original_load_dotenv = dotenv.load_dotenv
     original_argv = sys.argv
     original_env = os.environ.get(backup.ENV_VAR)
     stdout, stderr = io.StringIO(), io.StringIO()
     dotenv.load_dotenv = lambda *args, **kwargs: False
-    sys.argv = [module.__name__ + ".py"]
+    sys.argv = [module.__name__ + ".py", *args]
     module.input = lambda *args: "YES"
     os.environ[backup.ENV_VAR] = root
     try:
@@ -238,6 +256,94 @@ try:
     assert "old" not in [row[1] for row in audit_rows()]
     assert read_bytes(retention.CHAT_LOG_PATH) == recent_line
     print("test undeletable old backup does not stop retention, main prints WARNING OK")
+
+    # --- only the VACUUM fails: the run finishes as incomplete, --compact then removes the data ---
+    make_live()
+    root = new_root("vacuum error")
+    marker = "deleted-row-marker"
+    real_now = datetime.now(timezone.utc)
+    for index in range(3):
+        audit.log_event("old", "login", "failure", details=f"{marker} {index} " + "x" * 100,
+                        now=real_now - timedelta(days=400))
+    audit.log_event("recent", "login", "success", now=real_now)
+    recent_line = chat_line(real_now)
+    write_bytes(retention.CHAT_LOG_PATH, chat_line(real_now - timedelta(days=40)) + recent_line)
+    with failing_sql("VACUUM", "database or disk is full"):
+        code, out, err = run_main(retention, root)
+    assert code == 1, (code, out, err)
+    assert "Deleted: 3 audit rows, 1 chat log lines" in out
+    assert err.startswith("Retention INCOMPLETE: 3 audit rows were deleted. audit.db was not compacted")
+    assert "database or disk is full" in err and "python retention.py --compact" in err
+    assert "Stop the app" in err and "FAILED" not in err
+    assert read_bytes(retention.CHAT_LOG_PATH) == recent_line
+    rows = audit_rows()
+    assert [row[1] for row in rows] == ["recent", getpass.getuser()]
+    assert rows[-1][2:] == ("retention", "incomplete", "audit: 3 rows, chat: 1 lines, audit.db not compacted")
+    with contextlib.closing(sqlite3.connect(audit.AUDIT_DB_PATH)) as conn:
+        assert conn.execute("PRAGMA freelist_count").fetchone()[0] == 0  # so it cannot be the condition
+    assert marker.encode() in read_bytes(audit.AUDIT_DB_PATH)  # the deleted text is still in the file
+    print("test failed VACUUM: chat log done, incomplete row, exit 1, text still in the file OK")
+
+    backups_before = sorted(os.listdir(root))
+    code, out, err = run_main(retention, root, "--compact")
+    assert (code, out, err) == (0, f"Compacted: {audit.AUDIT_DB_PATH}\n", "")  # no question
+    assert marker.encode() not in read_bytes(audit.AUDIT_DB_PATH)
+    after = audit_rows()
+    assert after[:-1] == rows  # only the new row was added
+    assert after[-1][1:] == (getpass.getuser(), "retention", "compacted", None)
+    assert read_bytes(retention.CHAT_LOG_PATH) == recent_line and sorted(os.listdir(root)) == backups_before
+    print("test --compact removes the deleted text and writes a compacted row OK")
+
+    with failing_sql("VACUUM", "database is locked"):
+        code, out, err = run_main(retention, root, "--compact")
+    assert code == 1 and out == "" and "database is locked" in err, (code, out, err)
+    assert audit_rows() == after  # no row for a failed --compact
+    print("test failing --compact: message, exit 1, no audit row OK")
+
+    # --- --compact without audit.db: exit 1, no file created ---
+    os.remove(audit.AUDIT_DB_PATH)
+    before = listing()
+    code, out, err = run_main(retention, root, "--compact")
+    assert code == 1 and out == "" and "not found" in err, (code, out, err)
+    assert listing() == before
+    print("test --compact without audit.db creates nothing OK")
+
+    # --- the DELETE fails: audit rows and chat lines stay ---
+    make_live()
+    audit.log_event("old", "login", "failure", now=audit_cut - SECOND)
+    rows = audit_rows()
+    write_bytes(retention.CHAT_LOG_PATH, old + new)
+    for message, expected in (("database is locked", RetentionError), ("disk I/O error", sqlite3.OperationalError)):
+        root = new_root("delete error " + expected.__name__)
+        with failing_sql("DELETE", message):
+            try:
+                retention.run_retention(now=NOW, environ=env(root))
+                assert False, "retention must fail when the DELETE fails"
+            except expected:
+                pass
+        assert audit_rows() == rows
+        assert read_bytes(retention.CHAT_LOG_PATH) == old + new
+    print("test failed DELETE keeps the audit rows and the chat log OK")
+
+    # --- VACUUM and the chat log both fail: the error also says what to do about audit.db ---
+    root = new_root("vacuum and chat error")
+    original_replace = os.replace
+
+    def failing_replace(src, dest):
+        raise PermissionError("simulated: chat log in use")
+
+    os.replace = failing_replace
+    try:
+        with failing_sql("VACUUM", "database is locked"):
+            try:
+                retention.run_retention(now=NOW, environ=env(root))
+                assert False, "retention must fail when the chat log cannot be replaced"
+            except RetentionError as error:
+                assert "already deleted (1)" in str(error) and "not compacted" in str(error)
+                assert "python retention.py --compact" in str(error)
+    finally:
+        os.replace = original_replace
+    print("test failed VACUUM and chat log: error names --compact OK")
 
     # --- check_status: nothing at the limits, all three one second later ---
     make_live()

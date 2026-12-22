@@ -95,6 +95,7 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - Backups are local only: they are not encrypted (they contain the password hashes and the audit log), there is no automatic schedule (run `python backup.py` yourself), and no copy is kept off the machine. A backup folder on the same physical disk does not protect against a disk failure.
 - If a restore stops part way (for example a file is locked), the live files can be a mix of old and new; restore the safety backup it names.
 - Log retention runs only by hand. Audit rows it deletes stay in the backups for up to 7 more backups (longer if an old backup folder cannot be deleted; a `WARNING` names it); restoring an older backup brings them back, so run `python retention.py` again after a restore.
+- If `audit.db` cannot be compacted because it is locked or the disk is full, the `incomplete` audit row can be missing too (writing it can fail for the same reason); the message on the screen and exit code 1 still show it.
 - Chat log lines deleted by retention are gone: `chat_log.jsonl` is not part of the backups.
 - Chat log timestamps are local time without a time zone (the audit log uses UTC), so around a daylight saving change the 30-day limit can be off by an hour.
 
@@ -136,7 +137,8 @@ Both logs contain usernames and free text, so they are not kept forever:
 | `audit.db` (logins and damage report actions) | 12 months | Needed for later investigations, for example a stock difference found at the yearly inventory count. |
 
 - `python retention.py --check` only prints reminders (or `nothing due`). It deletes and writes nothing. The app prints the same reminders when it starts: when a log has entries more than 7 days past its limit, when `KESTRELVALE_BACKUP_DIR` is not set, or when the newest complete backup is older than 7 days.
-- `python retention.py` (stop the app first) shows how many entries would be deleted and asks you to type `YES`. It then makes a backup with `backup.py`; if that fails, nothing is deleted. An old backup folder that cannot be deleted is only a `WARNING`; the run continues. Next it deletes audit rows older than 12 months (and compacts `audit.db`, so the deleted data leaves the file) and chat log lines older than 30 days, and adds a `retention` row to the audit log. Chat log lines that cannot be read (no valid timestamp) are kept and counted.
+- `python retention.py` (stop the app first) shows how many entries would be deleted and asks you to type `YES`. It then makes a backup with `backup.py`; if that fails, nothing is deleted. An old backup folder that cannot be deleted is only a `WARNING`; the run continues. Next it deletes audit rows older than 12 months (and compacts `audit.db`, so the deleted data leaves the file) and chat log lines older than 30 days, and adds a `retention` row to the audit log. Chat log lines that cannot be read (no valid timestamp) are kept and counted. If only the compacting fails, the rest of the run is still done, but the deleted audit data can still be read in the file: the `retention` row gets the outcome `incomplete`, and the script says what to do and exits with code 1.
+- `python retention.py --compact` (stop the app first) finishes such a run: it only compacts `audit.db`, deletes no rows and asks nothing. On success it adds a `retention` row with the outcome `compacted`; if it fails, it prints the reason and exits with code 1.
 
 ## Settings
 
