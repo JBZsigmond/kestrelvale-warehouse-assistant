@@ -48,6 +48,8 @@ def check_available_stock(sku: str) -> dict:
     reserved: cases on orders with status Received, Picking, Picked or Staged.
     Dispatched and Delivered orders are not counted, those goods have left the warehouse.
     damaged: cases in saved damage log entries; reports waiting for approval are not counted.
+    shortage: reserved cases that the undamaged stock cannot cover. It is above 0 only when
+    customer orders cannot be supplied; damage without such orders is not a shortage.
     If shortage is greater than 0, report it to the user as an urgent stock shortage,
     with the number of missing cases.
     If found is False, we dont have that product.
@@ -61,7 +63,7 @@ def check_available_stock(sku: str) -> dict:
     damaged = get_damaged(sku)
     return {"sku": sku, "found": True, "stock": stock, "reserved": reserved, "damaged": damaged,
             "available": max(0, stock - reserved - damaged),
-            "shortage": max(0, reserved + damaged - stock)}
+            "shortage": max(0, reserved - max(0, stock - damaged))}
 
 def find_product(name: str) -> dict:
     """Search products by name. Use this when the user gives a product name

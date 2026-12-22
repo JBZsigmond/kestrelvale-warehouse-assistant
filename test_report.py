@@ -4,6 +4,8 @@ import shutil
 import tempfile
 
 import audit
+import damage
+import db
 import fixtures
 from fixtures import file_hash
 from damage import create_damage_report, make_damage_tool, pending_reports
@@ -68,6 +70,105 @@ try:
 finally:
     pending_reports.clear()
     fixtures.cleanup_test_db(original_path, temp_dir)
+    audit.AUDIT_DB_PATH = original_audit_path
+    shutil.rmtree(audit_dir, ignore_errors=True)
+
+
+# Stock warning: every case runs on a fresh fixture database and an empty queue.
+# Fixtures: KV-A-0003 has 12 cases at A-3-1 and none at A-1-1.
+
+def save_entry(cases, sku="KV-A-0003", location_code="A-3-1"):
+    db.insert_damage("2026-03-09 10:00:00", sku, location_code, cases, "crushed", "tester")
+
+
+def report_damage(cases, location_code="A-3-1", reason="wet"):
+    return make_damage_tool("anna")("kv-a-0003", location_code.lower(), cases, reason)
+
+
+def warning_text(damaged, stock, location_code="A-3-1"):
+    return (f"Check the stock at {location_code}: {damaged} damaged cases, "
+            f"system stock {stock} cases.")
+
+
+def panel():
+    return damage.pending_summary().split("\n")
+
+
+def case_no_stock_at_location():
+    result = report_damage(3, "A-1-1")
+    assert result["status"] == "pending_approval", result
+    assert result["warning"] == warning_text(3, 0, "A-1-1"), result
+    assert "warning" not in pending_reports[0], list(pending_reports)
+    assert panel() == ["1. KV-A-0003 | A-1-1 | 3 cases | wet | anna | WARNING: "
+                       + warning_text(3, 0, "A-1-1")], panel()
+
+
+def case_exactly_equal():
+    save_entry(8)
+    result = report_damage(4)
+    assert "warning" not in result, result
+    assert panel() == ["1. KV-A-0003 | A-3-1 | 4 cases | wet | anna"], panel()
+
+
+def case_one_more():
+    save_entry(9)
+    result = report_damage(4)
+    assert result.get("warning") == warning_text(13, 12), result
+
+
+def case_several_saved_entries():
+    save_entry(5)
+    save_entry(5)
+    result = report_damage(3)
+    assert result.get("warning") == warning_text(13, 12), result
+
+
+def case_other_location_or_product():
+    save_entry(20, location_code="A-1-1")
+    save_entry(20, sku="KV-A-0001")
+    result = report_damage(4)
+    assert "warning" not in result, result
+    assert "WARNING" not in damage.pending_summary(), panel()
+
+
+def case_two_pending_reports():
+    report_damage(8, reason="wet")
+    report_damage(8, reason="torn")
+    lines = panel()
+    assert len(lines) == 2, lines
+    assert all(line.endswith(" | WARNING: " + warning_text(16, 12)) for line in lines), lines
+
+
+def case_duplicate_report():
+    first = report_damage(13)
+    second = report_damage(13)
+    assert len(pending_reports) == 1, list(pending_reports)
+    assert first["warning"] == second["warning"] == warning_text(13, 12), (first, second)
+
+
+def case_approve_with_warning():
+    report_damage(13)
+    assert damage.approve_first() == "Damage entry saved."
+    assert damage.pending_summary() == "No pending reports."
+
+
+WARNING_CASES = [case_no_stock_at_location, case_exactly_equal, case_one_more,
+                 case_several_saved_entries, case_other_location_or_product,
+                 case_two_pending_reports, case_duplicate_report, case_approve_with_warning]
+
+audit_dir = tempfile.mkdtemp()
+audit.AUDIT_DB_PATH = os.path.join(audit_dir, "audit.db")
+try:
+    for number, case in enumerate(WARNING_CASES, start=1):
+        original_path, temp_dir = fixtures.setup_test_db()
+        pending_reports.clear()
+        try:
+            case()
+        finally:
+            pending_reports.clear()
+            fixtures.cleanup_test_db(original_path, temp_dir)
+        print(f"test warning W{number} OK")
+finally:
     audit.AUDIT_DB_PATH = original_audit_path
     shutil.rmtree(audit_dir, ignore_errors=True)
 

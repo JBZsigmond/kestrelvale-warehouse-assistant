@@ -36,21 +36,8 @@ def chat(message, gradio_history, request: gr.Request):
     return answer
 
 
-def pending_summary():
-    if not damage.pending_reports:
-        return "No pending reports."
-    lines = []
-    for number, report in enumerate(damage.pending_reports, start=1):
-        lines.append(
-            f"{number}. {report['sku']} | {report['location_code']} | "
-            f"{report['damaged_cases']} cases | {report['damage_reason']} | "
-            f"{report['reported_by_role']}"
-        )
-    return "\n".join(lines)
-
-
 def refresh():
-    return pending_summary()
+    return damage.pending_summary()
 
 def saved_summary():
     rows = list_damage()
@@ -83,13 +70,13 @@ def delete_and_refresh(damage_id, confirmed, request: gr.Request):
 def approve_and_refresh(request: gr.Request):
     username, role = current_user(request)
     message = guarded_approve(username, role)
-    return message, pending_summary()
+    return message, damage.pending_summary()
 
 
 def reject_and_refresh(request: gr.Request):
     username, role = current_user(request)
     message = guarded_reject(username, role)
-    return message, pending_summary()
+    return message, damage.pending_summary()
 
 
 with gr.Blocks() as demo:
@@ -100,7 +87,7 @@ with gr.Blocks() as demo:
     demo.load(show_user, outputs=[user_html])
     gr.ChatInterface(fn=chat)
     with gr.Accordion("Pending damage reports", open=True):
-        pending_box = gr.Textbox(value=pending_summary(), lines=6,
+        pending_box = gr.Textbox(value=damage.pending_summary, lines=6,
                                  interactive=False, label="Pending")
         status_box = gr.Textbox(interactive=False, label="Status")
         refresh_btn = gr.Button("Refresh")

@@ -283,7 +283,7 @@ def case_reserved_shortage():
 def case_damage_shortage():
     add_damage("KV-A-0003", "A-3-1", 15)
     result = check_available_stock("KV-A-0003")
-    assert result == expected("KV-A-0003", 12, 0, 15, 0, 3), result
+    assert result == expected("KV-A-0003", 12, 0, 15, 0, 0), result
 
 
 def case_combined_shortage():
@@ -352,10 +352,19 @@ def case_equal_quantities():
     assert result == expected("KV-A-0003", 12, 4, 6, 2, 0), result
 
 
+def case_damage_over_stock_with_order():
+    execute("UPDATE inventory SET quantity_cases = 10 WHERE sku = ?", ("KV-A-0003",))
+    add_order("KV-A-0003", 4)
+    add_damage("KV-A-0003", "A-3-1", 15)
+    result = check_available_stock("KV-A-0003")
+    assert result == expected("KV-A-0003", 10, 4, 15, 0, 4), result
+
+
 CASES = [case_six_statuses, case_many_rows, case_reserved_equals_stock, case_reserved_shortage,
          case_damage_shortage, case_combined_shortage, case_pending_and_deleted_damage,
          case_unknown_sku, case_no_inventory_row, case_lower_case_sku,
-         case_same_stock_as_check_stock, case_damage_per_product, case_equal_quantities]
+         case_same_stock_as_check_stock, case_damage_per_product, case_equal_quantities,
+         case_damage_over_stock_with_order]
 
 for number, case in enumerate(CASES, start=1):
     original_path, temp_dir = fixtures.setup_test_db()
@@ -376,4 +385,4 @@ tool_names = [
     if isinstance(node, ast.Assign) and node.targets[0].id == "READ_ONLY_TOOLS"
 ]
 assert len(tool_names) == 1 and "check_available_stock" in tool_names[0], tool_names
-print("test available T14 OK")
+print("test available T15 OK")

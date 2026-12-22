@@ -1,9 +1,38 @@
 from datetime import datetime
 
 import audit
-from db import sku_exists, location_exists, insert_damage, delete_damage
+from db import run_query, sku_exists, location_exists, insert_damage, delete_damage
 
 pending_reports = []
+
+def stock_warning(sku, location_code):
+    """Text asking to check the stock, or None. A warning only: nothing is blocked.
+    Counts saved entries and all pending reports of this product at this location."""
+    saved = run_query("SELECT COALESCE(SUM(damaged_cases), 0) FROM damage_log "
+                      "WHERE sku = ? AND location_code = ?", (sku, location_code))[0][0]
+    pending = sum(report["damaged_cases"] for report in pending_reports
+                  if report["sku"] == sku and report["location_code"] == location_code)
+    stock = run_query("SELECT COALESCE(SUM(quantity_cases), 0) FROM inventory "
+                      "WHERE sku = ? AND location_code = ?", (sku, location_code))[0][0]
+    if saved + pending <= stock:
+        return None
+    return (f"Check the stock at {location_code}: {saved + pending} damaged cases, "
+            f"system stock {stock} cases.")
+
+def pending_summary():
+    """Text of the Pending panel. The warnings are computed on every call."""
+    if not pending_reports:
+        return "No pending reports."
+    lines = []
+    for number, report in enumerate(pending_reports, start=1):
+        line = (f"{number}. {report['sku']} | {report['location_code']} | "
+                f"{report['damaged_cases']} cases | {report['damage_reason']} | "
+                f"{report['reported_by_role']}")
+        warning = stock_warning(report["sku"], report["location_code"])
+        if warning:
+            line += f" | WARNING: {warning}"
+        lines.append(line)
+    return "\n".join(lines)
 
 def validate_damage(sku, location_code, damaged_cases):
     if not sku_exists(sku):
@@ -75,6 +104,8 @@ def make_damage_tool(username):
             - "rejected": no report was prepared, because a value is missing, the SKU or the location
               code is unknown, or the number of cases is not positive. The "reason" field explains why;
               pass it on to the user and ask them for the missing or corrected information.
+            If the result has a "warning" field, the report is still prepared and waiting for
+            approval; always tell the user the warning with both numbers.
         """
         print("prepare_damage_report TOOL CALLED:", sku, location_code, damaged_cases)
 
@@ -84,8 +115,14 @@ def make_damage_tool(username):
                                     f"cases={report['damaged_cases']}; "
                                     f"reporter={report['reported_by_role']}")
 
-        return create_damage_report(sku, location_code, damaged_cases, damage_reason, username,
-                                    on_created=log_created)
+        result = create_damage_report(sku, location_code, damaged_cases, damage_reason, username,
+                                      on_created=log_created)
+        if result["status"] == "pending_approval":
+            warning = stock_warning(result["sku"], result["location_code"])
+            if warning:
+                # A copy: the queued report must not change (duplicate check).
+                return {**result, "warning": warning}
+        return result
 
     return prepare_damage_report
 

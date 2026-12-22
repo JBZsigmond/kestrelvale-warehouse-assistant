@@ -51,13 +51,14 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - The assistant does not write to the database directly. It only prepares a damage report that is pending approval.
 - A human must approve every creation or deletion of an entry in `damage_log`.
 - Before preparing a report, the code checks that the SKU and the location code exist and that the quantity is greater than 0.
+- The system stock can differ from the real stock, so a report is never refused because of the quantity. If the damaged cases of a product at a location (saved entries plus all pending reports) are more than the system stock there (0 if the product is not at that location), the report is still prepared, with a warning to check the stock and both numbers. The warning is part of the result the assistant gets (it is told to pass it on) and is shown in the pending panel, computed each time the panel is shown. Approval works as usual.
 - The model cannot run free SQL. All writes use parameterized queries (`?`).
 
 ## Available stock
 
 - The assistant can tell how many cases of a product are available to sell, not only the total stock.
 - Available = total stock - reserved - damaged, never below 0. Reserved are the cases on orders with status Received, Picking, Picked or Staged. Damaged are the cases in saved `damage_log` entries; reports waiting for approval are not counted.
-- If reserved and damaged cases are more than the stock, the difference is shown as a shortage, which the assistant is told to report as urgent.
+- A shortage is shown only when customer orders cannot be supplied: shortage = reserved - (total stock - damaged, never below 0), never below 0. The assistant is told to report it as urgent. Damaged cases without reserved orders are not a shortage.
 - When damaged goods are removed from stock, delete their `damage_log` entry too, otherwise they are subtracted twice.
 
 ## Web interface (demo)
