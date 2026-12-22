@@ -55,6 +55,35 @@ try:
     create_user("boss", TEST_PASSWORD, "supervisor", db_path=db_path)
     print("test allowed roles OK")
 
+    # --- damaged stored hash: login refused, no exception ---
+    def set_hash(value):
+        conn = sqlite3.connect(db_path)
+        try:
+            with conn:
+                cursor = conn.execute(
+                    "UPDATE users SET password_hash = ? WHERE username = ?", (value, "tester"))
+            assert cursor.rowcount == 1
+        finally:
+            conn.close()
+
+    scheme, n, r, p, salt_hex, key_hex = stored_hash.split("$")
+    damaged_hashes = {
+        "key_hex with a non-hex character": [scheme, n, r, p, salt_hex, "zz" + key_hex[2:]],
+        "key_hex with odd length": [scheme, n, r, p, salt_hex, key_hex[:-1]],
+        "key_hex empty": [scheme, n, r, p, salt_hex, ""],
+        "salt_hex with a non-hex character": [scheme, n, r, p, "zz" + salt_hex[2:], key_hex],
+        "missing field": [scheme, n, r, p, salt_hex],
+        "n too large": [scheme, str(2 ** 70), r, p, salt_hex, key_hex],
+    }
+    for case, fields in damaged_hashes.items():
+        set_hash("$".join(fields))
+        assert verify_login("tester", TEST_PASSWORD, db_path=db_path) is False, case
+    print("test damaged stored hash gives False OK")
+
+    set_hash(stored_hash)
+    assert verify_login("tester", TEST_PASSWORD, db_path=db_path) is True
+    print("test restored hash works again OK")
+
     for bad_user, bad_pw in (("", TEST_PASSWORD), ("   ", TEST_PASSWORD), ("empty-pw", "")):
         try:
             create_user(bad_user, bad_pw, "staff", db_path=db_path)

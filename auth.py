@@ -44,9 +44,10 @@ def check_password(password, stored_hash):
         if scheme != "scrypt":
             return False
         key = _scrypt(password, bytes.fromhex(salt_hex), int(n), int(r), int(p))
-    except (ValueError, TypeError):
+        stored_key = bytes.fromhex(key_hex)
+    except (ValueError, TypeError, OverflowError):
         return False
-    return hmac.compare_digest(key, bytes.fromhex(key_hex))
+    return hmac.compare_digest(key, stored_key)
 
 
 # Used for unknown usernames, so that the answer takes about as long as for a real user.

@@ -121,6 +121,25 @@ try:
     assert latest()[2:5] == ("lockme", "login", "locked")
     print("test check_login returns success/failure/locked OK")
 
+    # --- damaged key in the stored hash: "failure" and exactly one failure row, no exception ---
+    auth.create_user("damaged", TEST_PASSWORD, "staff", db_path=auth.USERS_DB_PATH)
+    assert audit.check_login("damaged", TEST_PASSWORD) == "success"
+    conn = sqlite3.connect(auth.USERS_DB_PATH)
+    try:
+        with conn:
+            stored_hash = conn.execute(
+                "SELECT password_hash FROM users WHERE username = ?", ("damaged",)).fetchone()[0]
+            start, key_hex = stored_hash.rsplit("$", 1)
+            conn.execute("UPDATE users SET password_hash = ? WHERE username = ?",
+                         (start + "$zz" + key_hex[2:], "damaged"))
+    finally:
+        conn.close()
+    count_before = len(audit.list_events(limit=1000))
+    assert audit.check_login("damaged", TEST_PASSWORD) == "failure"
+    assert len(audit.list_events(limit=1000)) == count_before + 1
+    assert latest()[2:5] == ("damaged", "login", "failure")
+    print("test damaged stored hash logged as one failure OK")
+
     good_audit_path = audit.AUDIT_DB_PATH
     audit.AUDIT_DB_PATH = os.path.join(temp_dir, "no_such_folder", "audit.db")
     stderr = io.StringIO()
