@@ -1,4 +1,4 @@
-from db import run_query
+from db import run_query, sku_exists
 
 def get_stock(sku):
     return run_query("""
@@ -9,7 +9,9 @@ def get_stock(sku):
 
 def check_stock(sku: str) -> dict:
     """Check this for SKU searches. SKU format is "**-*-****".
-    if found is False, we dont have that product."""
+    if found is False, we dont have that product.
+    This is the total stock, including reserved and damaged cases; for the quantity
+    available to sell use check_available_stock."""
     sku = sku.upper()
     print("check_stock TOOL CALLED:", sku)
     row = run_query("""
@@ -23,6 +25,43 @@ def check_stock(sku: str) -> dict:
         row = get_stock(sku)
         stock = row[0][0] if row and row[0][0] is not None else 0
         return {"sku": sku, "found": True, "stock": stock}
+
+def get_reserved(sku):
+    return run_query("""
+        SELECT COALESCE(SUM(ol.quantity_cases), 0)
+        FROM order_lines ol
+        JOIN orders o ON o.order_id = ol.order_id
+        WHERE ol.sku = ? AND o.status IN (?, ?, ?, ?);
+    """, (sku, "Received", "Picking", "Picked", "Staged"))[0][0]
+
+def get_damaged(sku):
+    return run_query("""
+        SELECT COALESCE(SUM(damaged_cases), 0)
+        FROM damage_log
+        WHERE sku = ?;
+    """, (sku,))[0][0]
+
+def check_available_stock(sku: str) -> dict:
+    """Use this for how many cases of a product are available to sell (SKU format "**-*-****").
+    This is NOT the total stock: available = stock - reserved - damaged, never below 0.
+    stock: total cases in all locations.
+    reserved: cases on orders with status Received, Picking, Picked or Staged.
+    Dispatched and Delivered orders are not counted, those goods have left the warehouse.
+    damaged: cases in saved damage log entries; reports waiting for approval are not counted.
+    If shortage is greater than 0, report it to the user as an urgent stock shortage,
+    with the number of missing cases.
+    If found is False, we dont have that product.
+    """
+    sku = sku.upper()
+    print("check_available_stock TOOL CALLED:", sku)
+    if not sku_exists(sku):
+        return {"sku": sku, "found": False}
+    stock = get_stock(sku)[0][0] or 0
+    reserved = get_reserved(sku)
+    damaged = get_damaged(sku)
+    return {"sku": sku, "found": True, "stock": stock, "reserved": reserved, "damaged": damaged,
+            "available": max(0, stock - reserved - damaged),
+            "shortage": max(0, reserved + damaged - stock)}
 
 def find_product(name: str) -> dict:
     """Search products by name. Use this when the user gives a product name

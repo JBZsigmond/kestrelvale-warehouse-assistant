@@ -53,6 +53,13 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - Before preparing a report, the code checks that the SKU and the location code exist and that the quantity is greater than 0.
 - The model cannot run free SQL. All writes use parameterized queries (`?`).
 
+## Available stock
+
+- The assistant can tell how many cases of a product are available to sell, not only the total stock.
+- Available = total stock - reserved - damaged, never below 0. Reserved are the cases on orders with status Received, Picking, Picked or Staged. Damaged are the cases in saved `damage_log` entries; reports waiting for approval are not counted.
+- If reserved and damaged cases are more than the stock, the difference is shown as a shortage, which the assistant is told to report as urgent.
+- When damaged goods are removed from stock, delete their `damage_log` entry too, otherwise they are subtracted twice.
+
 ## Web interface (demo)
 
 - The interface contains a chat window and a collapsible "Pending approvals" panel.

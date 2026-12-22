@@ -1,11 +1,13 @@
+import ast
 import sqlite3
 
+import damage
 import db
 import fixtures
 from fixtures import file_hash
 from tools import (
     find_product, check_stock, check_order, check_order_items, check_shipment,
-    check_shipment_items, check_low_stock, check_stock_by_category
+    check_shipment_items, check_low_stock, check_stock_by_category, check_available_stock
 )
 
 REAL_DB = "kestrelvale_warehouse.db"
@@ -214,3 +216,147 @@ for status in ORDER_STATUSES:
 positions = [doc.index(status) for status in ORDER_STATUSES]
 assert positions == sorted(positions), positions  # in workflow order (first occurrence)
 print("test 39 OK")
+
+
+# check_available_stock: every case runs on a fresh fixture database
+
+def execute(sql, params=()):
+    conn = sqlite3.connect(db.DB_PATH)
+    try:
+        row_id = conn.execute(sql, params).lastrowid
+        conn.commit()
+        return row_id
+    finally:
+        conn.close()
+
+
+def add_order(sku, cases, status="Received"):
+    order_id = db.run_query("SELECT MAX(order_id) FROM orders")[0][0] + 1
+    execute("INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (order_id, f"ORD-TEST-{order_id:04d}", 1, "2026-03-09", "2026-03-10",
+             "Wave 1", 1, "Dock 3", status))
+    execute("INSERT INTO order_lines (order_id, sku, quantity_cases, unit_price_gbp) VALUES (?, ?, ?, ?)",
+            (order_id, sku, cases, 1.0))
+
+
+def add_damage(sku, location_code, cases):
+    db.insert_damage("2026-03-09 10:00:00", sku, location_code, cases, "crushed", "tester")
+
+
+def add_six_statuses():
+    # a different quantity per status, so a wrong filter shows in the sum
+    for status, cases in zip(ORDER_STATUSES, (1, 2, 4, 8, 16, 32)):
+        add_order("KV-A-0001", cases, status)
+
+
+def expected(sku, stock, reserved, damaged, available, shortage):
+    return {"sku": sku, "found": True, "stock": stock, "reserved": reserved, "damaged": damaged,
+            "available": available, "shortage": shortage}
+
+
+def case_six_statuses():
+    add_six_statuses()
+    result = check_available_stock("KV-A-0001")
+    assert result == expected("KV-A-0001", 75, 15, 0, 60, 0), result  # 1 + 2 + 4 + 8
+
+
+def case_many_rows():
+    add_six_statuses()
+    add_damage("KV-A-0001", "A-1-1", 3)
+    add_damage("KV-A-0001", "A-1-2", 2)
+    result = check_available_stock("KV-A-0001")
+    assert result == expected("KV-A-0001", 75, 15, 5, 55, 0), result
+
+
+def case_reserved_equals_stock():
+    add_order("KV-A-0002", 27, "Picking")  # fixtures already reserve 3 of the 30
+    result = check_available_stock("KV-A-0002")
+    assert result == expected("KV-A-0002", 30, 30, 0, 0, 0), result
+
+
+def case_reserved_shortage():
+    add_order("KV-A-0003", 20, "Staged")
+    result = check_available_stock("KV-A-0003")
+    assert result == expected("KV-A-0003", 12, 20, 0, 0, 8), result
+
+
+def case_damage_shortage():
+    add_damage("KV-A-0003", "A-3-1", 15)
+    result = check_available_stock("KV-A-0003")
+    assert result == expected("KV-A-0003", 12, 0, 15, 0, 3), result
+
+
+def case_combined_shortage():
+    add_order("KV-A-0003", 8, "Picked")
+    add_damage("KV-A-0003", "A-3-1", 7)
+    result = check_available_stock("KV-A-0003")
+    assert result == expected("KV-A-0003", 12, 8, 7, 0, 3), result
+
+
+def case_pending_and_deleted_damage():
+    before = expected("KV-A-0003", 12, 0, 0, 12, 0)
+    damage.pending_reports.clear()
+    try:
+        damage.create_damage_report("kv-a-0003", "a-3-1", 4, "wet", "tester")
+        assert len(damage.pending_reports) == 1
+        result = check_available_stock("KV-A-0003")
+        assert result == before, result  # waiting for approval: not counted
+        damage.approve_first()
+        result = check_available_stock("KV-A-0003")
+        assert result == expected("KV-A-0003", 12, 0, 4, 8, 0), result
+        damage.delete_entry(db.list_damage()[0][0], True)
+        result = check_available_stock("KV-A-0003")
+        assert result == before, result
+    finally:
+        damage.pending_reports.clear()
+
+
+def case_unknown_sku():
+    result = check_available_stock("KV-A-9999")
+    assert result == {"sku": "KV-A-9999", "found": False}, result
+
+
+def case_no_inventory_row():
+    execute("INSERT INTO products (sku, product_name, category_code, supplier_id, unit, price_gbp) VALUES (?, ?, ?, ?, ?, ?)",
+            ("ZZ-TEST-0001", "Temp product without inventory", "A", 1, "case", 1.0))
+    add_order("ZZ-TEST-0001", 4)
+    result = check_available_stock("ZZ-TEST-0001")
+    assert result == expected("ZZ-TEST-0001", 0, 4, 0, 0, 4), result
+
+
+def case_lower_case_sku():
+    add_six_statuses()
+    assert check_available_stock("kv-a-0001") == check_available_stock("KV-A-0001")
+
+
+def case_same_stock_as_check_stock():
+    for product in fixtures.PRODUCTS:
+        sku = product[0]
+        assert check_available_stock(sku)["stock"] == check_stock(sku)["stock"], sku
+
+
+CASES = [case_six_statuses, case_many_rows, case_reserved_equals_stock, case_reserved_shortage,
+         case_damage_shortage, case_combined_shortage, case_pending_and_deleted_damage,
+         case_unknown_sku, case_no_inventory_row, case_lower_case_sku,
+         case_same_stock_as_check_stock]
+
+for number, case in enumerate(CASES, start=1):
+    original_path, temp_dir = fixtures.setup_test_db()
+    try:
+        case()
+    finally:
+        fixtures.cleanup_test_db(original_path, temp_dir)
+    print(f"test available T{number} OK")
+
+assert file_hash(REAL_DB) == real_db_before
+
+# bot.py is only read as source: importing it would use API quota
+with open("bot.py", encoding="utf-8") as file:
+    bot_tree = ast.parse(file.read())
+tool_names = [
+    [element.id for element in node.value.elts]
+    for node in bot_tree.body
+    if isinstance(node, ast.Assign) and node.targets[0].id == "READ_ONLY_TOOLS"
+]
+assert len(tool_names) == 1 and "check_available_stock" in tool_names[0], tool_names
+print("test available T12 OK")

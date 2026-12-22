@@ -12,7 +12,7 @@ import config
 from tools import (
     find_product, check_stock, check_order, check_order_items,
     check_shipment, check_shipment_items,
-    check_low_stock, check_stock_by_category
+    check_low_stock, check_stock_by_category, check_available_stock
 )
 from damage import make_damage_tool
 
@@ -56,7 +56,7 @@ SERVICE_UNAVAILABLE_MESSAGE = "The service is currently unavailable. Please try 
 
 READ_ONLY_TOOLS = [check_stock, find_product, check_order, check_order_items,
                    check_shipment, check_shipment_items, check_low_stock,
-                   check_stock_by_category, search_policy]
+                   check_stock_by_category, check_available_stock, search_policy]
 
 def build_tools(username):
     """Read-only tools for everyone; the damage report tool only for a logged-in user."""
