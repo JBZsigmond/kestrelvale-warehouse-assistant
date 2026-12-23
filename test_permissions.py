@@ -61,6 +61,9 @@ def row_snapshot(path, damage_id):
 
 
 try:
+    # The tests set the switch themselves, whatever config.py says; finally restores it.
+    config.BLOCK_OWN_REPORT_ACTIONS = True
+
     # --- check_permission: every branch ---
     for action in ("approve", "reject", "delete"):
         allowed, message = check_permission(action, "staff", "sam", "other")
@@ -97,7 +100,7 @@ try:
             allowed, message = check_permission(action, "staff", "sam", reporter)
             assert allowed is False and "supervisor" in message, (action, reporter)
     print("test staff stays denied with the switch off OK")
-    config.BLOCK_OWN_REPORT_ACTIONS = original_block_own
+    config.BLOCK_OWN_REPORT_ACTIONS = True
 
     for role in ("admin", "Supervisor", "", None):
         for action in ("approve", "reject", "delete"):
@@ -237,7 +240,7 @@ try:
     assert "supervisor" in guarded_delete("sam", "staff", entry_id, True)
     assert queue_copy() == queued and db.list_damage(100) == saved
     print("test staff cannot approve or delete with the switch off OK")
-    config.BLOCK_OWN_REPORT_ACTIONS = original_block_own
+    config.BLOCK_OWN_REPORT_ACTIONS = True
 
     # --- withdraw ---
     ids = queue_three()
@@ -321,6 +324,34 @@ try:
     assert results == [f"Report {ids[1]} withdrawn, nothing was written."], results
     assert queue_copy() == [before[0], before[2]]
     print("test guarded_withdraw waits for permissions._lock OK")
+
+    # The reporter must be read under the lock too: otherwise an approve could create the
+    # entry between the read and the delete, and the own-entry check would be skipped.
+    entry_id = add_entry("sam")
+    reads, results = [], []
+    original_get_damage = db.get_damage
+
+    def recording_get_damage(damage_id):
+        reads.append(damage_id)
+        return original_get_damage(damage_id)
+
+    thread = threading.Thread(
+        target=lambda: results.append(guarded_delete("boss", "supervisor", entry_id, True)),
+        daemon=True)
+    db.get_damage = recording_get_damage
+    try:
+        with permissions._lock:
+            thread.start()
+            thread.join(timeout=0.5)
+            assert thread.is_alive(), "guarded_delete did not wait for permissions._lock"
+            assert reads == [], "guarded_delete read the entry without permissions._lock"
+            assert results == []
+        thread.join(timeout=10)
+    finally:
+        db.get_damage = original_get_damage
+    assert results == [f"Entry {entry_id} deleted."], results
+    assert reads == [entry_id], reads
+    print("test guarded_delete reads and deletes under permissions._lock OK")
 finally:
     config.BLOCK_OWN_REPORT_ACTIONS = original_block_own
     damage.pending_reports.clear()

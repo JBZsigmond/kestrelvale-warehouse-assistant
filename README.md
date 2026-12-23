@@ -59,7 +59,7 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - The assistant can tell how many cases of a product are available to sell, not only the total stock.
 - Available = total stock - reserved - damaged, never below 0. Reserved are the cases on orders with status Received, Picking, Picked or Staged. Damaged are the cases in saved `damage_log` entries; reports waiting for approval are not counted.
 - A shortage is shown only when customer orders cannot be supplied: shortage = reserved - (total stock - damaged, never below 0), never below 0. The assistant is told to report it as urgent. Damaged cases without reserved orders are not a shortage.
-- When damaged goods are removed from stock, delete their `damage_log` entry too, otherwise they are subtracted twice.
+- When damaged goods are removed from stock, delete their `damage_log` entry too, otherwise they are subtracted twice. With `BLOCK_OWN_REPORT_ACTIONS = True` (the default) a supervisor cannot delete their own entry: another supervisor has to do it. Where there is only one supervisor, such an entry cannot be deleted and the available stock stays lower than the real one; set the switch to `False` there.
 
 ## Web interface (demo)
 
