@@ -96,7 +96,8 @@ def create_damage_report(sku, location_code, damaged_cases, damage_reason, repor
             "reported_by_role": reported_by
         }
         with _lock:
-            for queued in pending_reports:
+            # A copy: approve/reject remove reports without this lock, which would shift the loop.
+            for queued in list(pending_reports):
                 # The ID is not part of the comparison: the queued report has one, the new one not yet.
                 if {key: value for key, value in queued.items() if key != "report_id"} == report:
                     return queued

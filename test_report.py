@@ -262,7 +262,27 @@ def case_create_waits_for_lock():
     assert len(pending_reports) == 1, list(pending_reports)
 
 
-ID_CASES = [case_parallel_ids, case_create_waits_for_lock]
+class ApprovedWhileCompared(dict):
+    """A queued report that gets approved in the middle of the duplicate check."""
+    approved = False
+
+    def items(self):
+        if not self.approved:
+            self.approved = True
+            assert damage.approve_first() == "Damage entry saved."
+        return super().items()
+
+
+def case_duplicate_during_approve():
+    create_damage_report("KV-A-0001", "A-1-1", 1, "wet", "anna")
+    waiting = create_damage_report("KV-A-0001", "A-1-1", 2, "wet", "sam")
+    pending_reports[0] = ApprovedWhileCompared(pending_reports[0])
+    again = create_damage_report("KV-A-0001", "A-1-1", 2, "wet", "sam")
+    assert pending_reports == [waiting], list(pending_reports)
+    assert again["report_id"] == waiting["report_id"], again
+
+
+ID_CASES = [case_parallel_ids, case_create_waits_for_lock, case_duplicate_during_approve]
 
 WARNING_CASES = [case_no_stock_at_location, case_exactly_equal, case_one_more,
                  case_several_saved_entries, case_other_location_or_product,
