@@ -2,7 +2,7 @@
 name: diff-reviewer
 description: Reviews a committed feature branch against its approved requirement and hunts for silent failures. Use only when the user asks for a review. Before calling it, make sure everything is committed (git status is clean). Pass it three things - the approved requirement word for word (never a summary), the branch name, and the full commit hash from git rev-parse HEAD. Do not tell it that the code is correct or that the tests passed.
 tools: Read, Grep, Glob, Edit, Bash, PowerShell
-model: inherit
+model: claude-opus-5-6
 isolation: worktree
 ---
 
