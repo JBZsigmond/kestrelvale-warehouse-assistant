@@ -5,6 +5,7 @@ import tempfile
 import threading
 
 import audit
+import config
 import damage
 import db
 import fixtures
@@ -15,6 +16,7 @@ from fixtures import file_hash
 REAL_DB = "kestrelvale_warehouse.db"
 
 real_db_before = file_hash(REAL_DB)
+original_block_own = config.BLOCK_OWN_REPORT_ACTIONS
 
 # Keep audit rows out of the repo folder
 audit_dir = tempfile.mkdtemp()
@@ -42,6 +44,12 @@ def last_audit_row():
     return audit.list_events(1)[0][2:]
 
 
+def add_entry(reporter):
+    """Save one damage entry in the fixture database and return its ID."""
+    db.insert_damage("2026-01-01 00:00:00", "KV-A-0001", "A-1-1", 1, "temp test row", reporter)
+    return db.list_damage(1)[0][0]
+
+
 def row_snapshot(path, damage_id):
     conn = sqlite3.connect(path)
     try:
@@ -67,9 +75,29 @@ try:
     print("test supervisor cannot approve own report OK")
 
     assert check_permission("reject", "supervisor", "boss", "boss")[0] is True
-    assert check_permission("delete", "supervisor", "boss", "boss")[0] is True
     assert check_permission("delete", "supervisor", "boss", None)[0] is True
-    print("test supervisor rejects/deletes own report OK")
+    print("test supervisor rejects own report, deletes without a reporter OK")
+
+    # --- BLOCK_OWN_REPORT_ACTIONS: approve and delete, own and another user's ---
+    refusals = {"approve": "You cannot approve your own report. Nothing was changed.",
+                "delete": "You cannot delete your own report. Nothing was deleted."}
+    for block in (True, False):
+        config.BLOCK_OWN_REPORT_ACTIONS = block
+        for action in ("approve", "delete"):
+            for reporter in ("boss", "sam"):
+                expected = ((False, refusals[action]) if block and reporter == "boss"
+                            else (True, "Allowed."))
+                got = check_permission(action, "supervisor", "boss", reporter)
+                assert got == expected, (block, action, reporter, got)
+    print("test own/other approve and delete follow the switch OK")
+
+    config.BLOCK_OWN_REPORT_ACTIONS = False
+    for action in ("approve", "reject", "delete"):
+        for reporter in ("sam", "other"):
+            allowed, message = check_permission(action, "staff", "sam", reporter)
+            assert allowed is False and "supervisor" in message, (action, reporter)
+    print("test staff stays denied with the switch off OK")
+    config.BLOCK_OWN_REPORT_ACTIONS = original_block_own
 
     for role in ("admin", "Supervisor", "", None):
         for action in ("approve", "reject", "delete"):
@@ -141,6 +169,75 @@ try:
     assert message == f"Entry {temp_id} deleted."
     assert row_snapshot(temp_db, temp_id)[0] is None
     print("test supervisor delete OK")
+
+    # --- guarded approve/delete with the switch on and off ---
+    for block in (True, False):
+        config.BLOCK_OWN_REPORT_ACTIONS = block
+        for reporter in ("boss", "sam"):
+            refused = block and reporter == "boss"
+
+            damage.pending_reports.clear()
+            damage.create_damage_report("KV-A-0001", "A-1-1", 2, "wet", reporter)
+            queued = queue_copy()
+            saved = db.list_damage(100)
+            message = guarded_approve("boss", "supervisor")
+            if refused:
+                assert message == "You cannot approve your own report. Nothing was changed."
+                assert queue_copy() == queued and db.list_damage(100) == saved
+                assert last_audit_row()[1:3] == ("approve", "denied")
+            else:
+                assert message == "Damage entry saved.", (block, reporter, message)
+                assert queue_copy() == [] and len(db.list_damage(100)) == len(saved) + 1
+                assert last_audit_row()[1:3] == ("approve", "success")
+
+            entry_id = add_entry(reporter)
+            entry_before = row_snapshot(temp_db, entry_id)
+            message = guarded_delete("boss", "supervisor", entry_id, True)
+            if refused:
+                assert message == "You cannot delete your own report. Nothing was deleted.", message
+                assert row_snapshot(temp_db, entry_id) == entry_before
+                assert last_audit_row() == ("boss", "delete", "denied", str(entry_id), message)
+            else:
+                assert message == f"Entry {entry_id} deleted.", (block, reporter, message)
+                assert db.get_damage(entry_id) is None
+                assert last_audit_row()[1:3] == ("delete", "success")
+    print("test guarded approve/delete follow the switch OK")
+
+    config.BLOCK_OWN_REPORT_ACTIONS = True
+    entry_id = add_entry("boss")
+    message = guarded_delete("boss", "supervisor", entry_id, False)
+    assert message == "You cannot delete your own report. Nothing was deleted.", message
+    assert last_audit_row()[2] == "denied" and db.get_damage(entry_id) is not None
+    print("test own delete is refused before the tick OK")
+
+    for block in (True, False):
+        config.BLOCK_OWN_REPORT_ACTIONS = block
+        for damage_id, expected in ((999999, "No entry with ID 999999. Nothing was deleted."),
+                                    (None, "Enter an ID.")):
+            assert guarded_delete("boss", "supervisor", damage_id, True) == expected
+            assert last_audit_row()[2] == "no_op"
+
+        damage.pending_reports.clear()
+        damage.create_damage_report("KV-A-0001", "A-1-1", 2, "wet", "boss")
+        assert "rejected" in guarded_reject("boss", "supervisor")
+        assert damage.pending_reports == [] and last_audit_row()[2] == "success"
+
+        report = damage.create_damage_report("KV-A-0001", "A-1-1", 2, "wet", "boss")
+        guarded_withdraw("boss", "supervisor", report["report_id"], True)
+        assert damage.pending_reports == [] and last_audit_row()[2] == "success"
+    print("test missing/empty ID, own reject and own withdraw in both states OK")
+
+    config.BLOCK_OWN_REPORT_ACTIONS = False
+    damage.pending_reports.clear()
+    damage.create_damage_report("KV-A-0001", "A-1-1", 2, "wet", "sam")
+    entry_id = add_entry("sam")
+    queued = queue_copy()
+    saved = db.list_damage(100)
+    assert "supervisor" in guarded_approve("sam", "staff")
+    assert "supervisor" in guarded_delete("sam", "staff", entry_id, True)
+    assert queue_copy() == queued and db.list_damage(100) == saved
+    print("test staff cannot approve or delete with the switch off OK")
+    config.BLOCK_OWN_REPORT_ACTIONS = original_block_own
 
     # --- withdraw ---
     ids = queue_three()
@@ -225,6 +322,7 @@ try:
     assert queue_copy() == [before[0], before[2]]
     print("test guarded_withdraw waits for permissions._lock OK")
 finally:
+    config.BLOCK_OWN_REPORT_ACTIONS = original_block_own
     damage.pending_reports.clear()
     fixtures.cleanup_test_db(original_db_path, fixture_dir)
     audit.AUDIT_DB_PATH = original_audit_path

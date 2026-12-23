@@ -76,7 +76,7 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - Each logged-in user has their own chat history.
 - The reporter of a damage report is the logged-in user. It is filled in by the code, not by the model, so it cannot be changed by typing another name in the chat.
 - The terminal chat (`python bot.py`) has no login, so it cannot prepare damage reports.
-- Roles: both `staff` and `supervisor` can report damage in the chat. Only a `supervisor` can approve, reject or delete, and a supervisor cannot approve their own report (rejecting or deleting it is allowed). `staff` can withdraw only their own pending reports, a `supervisor` any of them. The check runs on the server before any change, so a denied click changes nothing and only shows a message.
+- Roles: both `staff` and `supervisor` can report damage in the chat. Only a `supervisor` can approve, reject or delete. By default a supervisor can neither approve their own report nor delete their own saved entry, so only another supervisor can do that; rejecting and withdrawing their own waiting report is allowed. With `BLOCK_OWN_REPORT_ACTIONS = False` in `config.py` a supervisor can approve and delete their own too. `staff` can withdraw only their own pending reports, a `supervisor` any of them. The check runs on the server before any change, so a denied click changes nothing and only shows a message.
 - This is a demo only and must not be used with real customer data.
 
 ### Audit log
@@ -103,7 +103,7 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 - Because the cookie is `SameSite=Strict`, opening the app from a link on another website (for example a chat message) shows the login page even if you are logged in; open it from a bookmark or the address bar instead.
 - The audit log can only be viewed outside the app (for example with an SQLite viewer). It is a plain local file, so anyone with access to the file could change it.
 - The login lockout is per username, not per IP address. Anyone who can reach the login page can lock out any username for 15 minutes by entering a wrong password 5 times, and there is no limit on how many different usernames one address can try.
-- A supervisor's own report at the front of the queue blocks the reports behind it until another supervisor approves it, or it is rejected or withdrawn.
+- With `BLOCK_OWN_REPORT_ACTIONS = True` (the default), a supervisor's own report at the front of the queue blocks the reports behind it until another supervisor approves it, or it is rejected or withdrawn.
 - **Approve first** and **Reject first** act on the report that is first on the server at the moment of the click. This can differ from what a panel that was refreshed earlier shows, for example after the first report was withdrawn.
 - A supervisor should click **Refresh** before approving or rejecting.
 - The final solution will be a button on each row that works by ID; it is a separate task.
@@ -157,7 +157,7 @@ Both logs contain usernames and free text, so they are not kept forever:
 
 ## Settings
 
-Values that may differ per customer are in `config.py`: login lockout, session time limits, the shutdown wait, number of backups kept, retention days and reminders, the chat model and its retries, the policy PDF and the RAG settings (chunk size, overlap, number of chunks, minimum score). The numbers in this README are the default values; they can be changed in `config.py`. Each value has a short comment there. The app and the terminal chat check the settings when they start and do not start if a value is invalid.
+Values that may differ per customer are in `config.py`: login lockout, session time limits, whether a supervisor is blocked from approving or deleting their own reports, the shutdown wait, number of backups kept, retention days and reminders, the chat model and its retries, the policy PDF and the RAG settings (chunk size, overlap, number of chunks, minimum score). The numbers in this README are the default values; they can be changed in `config.py`. Each value has a short comment there. The app and the terminal chat check the settings when they start and do not start if a value is invalid.
 
 ## Data & limitations
 

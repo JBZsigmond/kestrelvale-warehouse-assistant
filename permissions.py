@@ -2,6 +2,7 @@
 import threading
 
 import audit
+import config
 import damage
 import db
 from auth import ALLOWED_ROLES
@@ -39,8 +40,10 @@ def check_permission(action, role, username, report_reporter):
         return True, "Allowed."
     if role != SUPERVISOR:
         return False, f"Only a supervisor can {action} reports. Nothing was changed."
-    if action == "approve" and report_reporter == username:
-        return False, "You cannot approve your own report. Nothing was changed."
+    if (action in ("approve", "delete") and config.BLOCK_OWN_REPORT_ACTIONS
+            and report_reporter == username):
+        done = "deleted" if action == "delete" else "changed"
+        return False, f"You cannot {action} your own report. Nothing was {done}."
     return True, "Allowed."
 
 
@@ -141,16 +144,21 @@ def guarded_withdraw(username, role, report_id, confirmed):
 
 
 def guarded_delete(username, role, damage_id, confirmed):
-    # The delete rule does not depend on the reporter, so it is not looked up.
     # gr.Number may give 5.0; log it as 5.
     target = None if damage_id is None else int(damage_id)
     with _lock:
+        # Name and role first: nothing is read for a user who may not delete at all.
         allowed, message = check_permission("delete", role, username, None)
+        entry = None
+        if allowed and target is not None:
+            # Read before the delete: afterwards the content is gone.
+            entry = db.get_damage(target)
+            if entry is not None:
+                reporter = entry[5]
+                allowed, message = check_permission("delete", role, username, reporter)
         if not allowed:
             audit.log_event(username, "delete", "denied", target=target, details=message)
             return message
-        # Read before the delete: afterwards the content is gone.
-        entry = None if target is None else db.get_damage(target)
         result = damage.delete_entry(damage_id, confirmed)
         deleted = target is not None and result == f"Entry {target} deleted."
         details = _with_message(_entry_details(entry), result) if deleted else result

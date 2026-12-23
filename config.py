@@ -14,6 +14,9 @@ IDLE_TIMEOUT_MINUTES = 5       # minutes without a user action (chat, button, pa
 ABSOLUTE_TIMEOUT_HOURS = 12    # hours after login that end a session even if it is in use; > 0
                                # IDLE_TIMEOUT_MINUTES must not be more than ABSOLUTE_TIMEOUT_HOURS * 60
 
+# --- Damage reports ---
+BLOCK_OWN_REPORT_ACTIONS = True  # a supervisor may not approve or delete their own report; True or False
+
 # --- Server ---
 SHUTDOWN_TIMEOUT_SECONDS = 10  # seconds app.py waits for open connections after Ctrl+C; whole number > 0
 
@@ -46,8 +49,9 @@ _POSITIVE_INTS = ["MAX_FAILED_LOGINS", "LOCKOUT_WINDOW_MINUTES",
                   "MAX_MESSAGES", "MAX_ATTEMPTS", "CHUNK_SIZE", "TOP_K", "SHUTDOWN_TIMEOUT_SECONDS"]
 _NON_NEGATIVE_INTS = ["OVERDUE_GRACE_DAYS", "CHUNK_OVERLAP"]
 _TEXTS = ["CHAT_MODEL", "EMBEDDING_MODEL", "POLICY_PDF_PATH"]
+_BOOLS = ["BLOCK_OWN_REPORT_ACTIONS"]
 _OTHERS = ["MIN_SCORE", "RETRY_WAIT_SECONDS"]
-_ALL_SETTINGS = _POSITIVE_INTS + _NON_NEGATIVE_INTS + _TEXTS + _OTHERS
+_ALL_SETTINGS = _POSITIVE_INTS + _NON_NEGATIVE_INTS + _TEXTS + _BOOLS + _OTHERS
 _MISSING = object()  # marks a setting that is not defined (e.g. a misspelt name)
 
 
@@ -76,6 +80,9 @@ def validate():
     for name in _TEXTS:
         if name in present and not (isinstance(values[name], str) and values[name].strip()):
             errors.append(f"{name} must be a non-empty text (now {values[name]!r})")
+    for name in _BOOLS:
+        if name in present and type(values[name]) is not bool:
+            errors.append(f"{name} must be True or False (now {values[name]!r})")
 
     score = values["MIN_SCORE"]
     if "MIN_SCORE" in present and not (_is_number(score) and 0 < score < 1):

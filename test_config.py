@@ -97,13 +97,22 @@ for bad in (0, -1, True, False, 2.5, "10", None):
 assert errors_with(SHUTDOWN_TIMEOUT_SECONDS=1) == []
 print("test SHUTDOWN_TIMEOUT_SECONDS rules OK")
 
+# --- BLOCK_OWN_REPORT_ACTIONS: a real bool only, on by default ---
+assert config.BLOCK_OWN_REPORT_ACTIONS is True
+assert "BLOCK_OWN_REPORT_ACTIONS" in config._ALL_SETTINGS
+for good in (True, False):
+    assert errors_with(BLOCK_OWN_REPORT_ACTIONS=good) == []
+for bad in (0, 1, "False", "True", None):
+    assert_flagged("BLOCK_OWN_REPORT_ACTIONS", BLOCK_OWN_REPORT_ACTIONS=bad)
+print("test BLOCK_OWN_REPORT_ACTIONS must be True or False OK")
+
 assert config.validate() == []
 print("test all values restored after the checks OK")
 
 # --- a missing setting is reported, never raised ---
 CHECKED_NAMES = [
     "MAX_FAILED_LOGINS", "LOCKOUT_WINDOW_MINUTES", "IDLE_TIMEOUT_MINUTES", "ABSOLUTE_TIMEOUT_HOURS",
-    "KEEP_BACKUPS", "SHUTDOWN_TIMEOUT_SECONDS",
+    "KEEP_BACKUPS", "SHUTDOWN_TIMEOUT_SECONDS", "BLOCK_OWN_REPORT_ACTIONS",
     "CHAT_RETENTION_DAYS", "AUDIT_RETENTION_DAYS", "OVERDUE_GRACE_DAYS", "BACKUP_REMINDER_DAYS",
     "CHAT_MODEL", "MAX_MESSAGES", "MAX_ATTEMPTS", "RETRY_WAIT_SECONDS",
     "POLICY_PDF_PATH", "EMBEDDING_MODEL", "CHUNK_SIZE", "CHUNK_OVERLAP", "TOP_K", "MIN_SCORE",
