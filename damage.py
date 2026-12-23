@@ -10,6 +10,7 @@ pending_reports = []
 
 # Keeps "duplicate check, take an ID, add" and "find, remove" together.
 _lock = threading.Lock()
+DUPLICATE_LEVELS = ("LIKELY", "POSSIBLE")
 # IDs are never reused while the process runs; they start at 1 after a restart.
 _report_ids = itertools.count(1)
 
@@ -50,45 +51,68 @@ def _is_close(first, second):
     return (difference <= 1
             or difference * 100 <= max(first, second) * config.DUPLICATE_TOLERANCE_PERCENT)
 
-def _match_text(source, entry_id, cases, reported_cases):
-    if cases == reported_cases:
-        return f"LIKELY DUPLICATE: {source} ID {entry_id} has the same quantity, {cases} cases."
-    return f"Possible duplicate: {source} ID {entry_id} has {cases} cases."
-
-def _same_reporter_text(report, other):
-    older, newer = sorted((report, other), key=lambda item: item["report_id"])
-    text = (f"The same reporter has pending reports ID {older['report_id']} "
-            f"({older['damaged_cases']} cases) and ID {newer['report_id']} "
-            f"({newer['damaged_cases']} cases). If one corrects the other, "
-            f"withdraw the older one, ID {older['report_id']}.")
-    if older["damaged_cases"] == newer["damaged_cases"]:
-        return "LIKELY DUPLICATE: " + text
-    return text
-
-def duplicate_warning(report, now=None):
-    """Text about possible duplicates of a pending report, or None. A warning only: nothing is blocked.
-    Same product and location: the reporter's other pending reports (any quantity), others' pending
-    reports and recently saved entries with a close quantity. No reason or other username in the text:
-    the model reads it."""
+def find_duplicates(report, now=None):
+    """Possible duplicates of a pending report, as data; {} if there are none.
+    {level: {"pending": [(report_id, cases, same_reporter)], "saved": [(damage_id, cases)]}},
+    levels in the order of DUPLICATE_LEVELS (the same quantity is LIKELY, any other match POSSIBLE),
+    each list by ID. Same product and location: the reporter's other pending reports (any quantity),
+    others' pending reports and recently saved entries with a close quantity."""
     sku, location_code, cases = report["sku"], report["location_code"], report["damaged_cases"]
-    texts = []
+    found = {level: {"pending": [], "saved": []} for level in DUPLICATE_LEVELS}
+
+    def level_of(other_cases):
+        return "LIKELY" if other_cases == cases else "POSSIBLE"
+
     for other in sorted(list(pending_reports), key=lambda item: item["report_id"]):
         if (other["report_id"] == report["report_id"] or other["sku"] != sku
                 or other["location_code"] != location_code):
             continue
-        if other["reported_by_role"] == report["reported_by_role"]:
-            texts.append(_same_reporter_text(report, other))
-        elif _is_close(cases, other["damaged_cases"]):
-            texts.append(_match_text("pending report", other["report_id"],
-                                     other["damaged_cases"], cases))
+        same_reporter = other["reported_by_role"] == report["reported_by_role"]
+        if same_reporter or _is_close(cases, other["damaged_cases"]):
+            found[level_of(other["damaged_cases"])]["pending"].append(
+                (other["report_id"], other["damaged_cases"], same_reporter))
     # logged_at is local time as text, "YYYY-MM-DD HH:MM:SS", so it compares in time order.
     since = (now or datetime.now()) - timedelta(hours=config.DUPLICATE_WINDOW_HOURS)
     saved = run_query("SELECT damage_id, damaged_cases FROM damage_log "
                       "WHERE sku = ? AND location_code = ? AND logged_at >= ? ORDER BY damage_id",
                       (sku, location_code, since.strftime("%Y-%m-%d %H:%M:%S")))
-    texts += [_match_text("saved entry", damage_id, saved_cases, cases)
-              for damage_id, saved_cases in saved if _is_close(cases, saved_cases)]
-    return " ".join(texts) or None
+    for damage_id, saved_cases in saved:
+        if _is_close(cases, saved_cases):
+            found[level_of(saved_cases)]["saved"].append((damage_id, saved_cases))
+    return {level: matches for level, matches in found.items()
+            if matches["pending"] or matches["saved"]}
+
+def duplicate_panel_text(found):
+    """Short text for the Pending panel: one part per level, IDs only. None if nothing was found."""
+    parts = []
+    for level, matches in found.items():
+        groups = [label + ", ".join(str(match[0]) for match in matches[source])
+                  for source, label in (("pending", "ID "), ("saved", "saved ID "))
+                  if matches[source]]
+        parts.append(f"{level} DUPLICATE: " + ", ".join(groups))
+    return " | ".join(parts) or None
+
+def duplicate_chat_text(report, found):
+    """Text for the model: one sentence per level with IDs and quantities, then one about
+    withdrawing if the reporter has other pending reports there. None if nothing was found.
+    No reason or other username: the model reads it."""
+    sentences = []
+    own_ids = []
+    for level, matches in found.items():
+        groups = [name + ", ".join(f"ID {match[0]} ({match[1]} cases)" for match in matches[source])
+                  for source, name in (("pending", "pending report "), ("saved", "saved entry "))
+                  if matches[source]]
+        sentences.append(f"{level} DUPLICATE: " + ", ".join(groups) + ".")
+        own_ids += [report_id for report_id, _, same_reporter in matches["pending"] if same_reporter]
+    if own_ids:
+        ids = ", ".join(str(report_id) for report_id in sorted(own_ids + [report["report_id"]]))
+        sentences.append(f"If one of the same reporter's pending reports (ID {ids}) corrects "
+                         f"another, withdraw the older one.")
+    return " ".join(sentences) or None
+
+def duplicate_warning(report, now=None):
+    """The chat text about possible duplicates, or None. A warning only: nothing is blocked."""
+    return duplicate_chat_text(report, find_duplicates(report, now))
 
 def pending_summary():
     """Text of the Pending panel. The warnings are computed on every call."""
@@ -103,7 +127,7 @@ def pending_summary():
         warning = stock_warning(report["sku"], report["location_code"])
         if warning:
             line += f" | WARNING: {warning}"
-        duplicate = duplicate_warning(report)
+        duplicate = duplicate_panel_text(find_duplicates(report))
         if duplicate:
             line += f" | {duplicate}"
         lines.append(line)

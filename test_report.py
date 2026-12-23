@@ -123,16 +123,15 @@ def panel():
     return damage.pending_summary().split("\n")
 
 
-def own_text(older_id, older_cases, newer_id, newer_cases):
-    return (f"The same reporter has pending reports ID {older_id} ({older_cases} cases) and "
-            f"ID {newer_id} ({newer_cases} cases). If one corrects the other, "
-            f"withdraw the older one, ID {older_id}.")
+def own_text(*report_ids):
+    ids = ", ".join(str(report_id) for report_id in report_ids)
+    return (f"If one of the same reporter's pending reports (ID {ids}) corrects another, "
+            f"withdraw the older one.")
 
 
 def match_text(source, entry_id, cases, reported):
-    if cases == reported:
-        return f"LIKELY DUPLICATE: {source} ID {entry_id} has the same quantity, {cases} cases."
-    return f"Possible duplicate: {source} ID {entry_id} has {cases} cases."
+    level = "LIKELY" if cases == reported else "POSSIBLE"
+    return f"{level} DUPLICATE: {source} ID {entry_id} ({cases} cases)."
 
 
 def case_no_stock_at_location():
@@ -179,9 +178,9 @@ def case_two_pending_reports():
     second = report_damage(8, reason="torn")
     lines = panel()
     assert len(lines) == 2, lines
-    ending = (" | WARNING: " + warning_text(16, 12) + " | LIKELY DUPLICATE: "
-              + own_text(first["report_id"], 8, second["report_id"], 8))
-    assert all(line.endswith(ending) for line in lines), lines
+    for line, other in zip(lines, (second, first)):
+        assert line.endswith(f" | WARNING: {warning_text(16, 12)} | "
+                             f"LIKELY DUPLICATE: ID {other['report_id']}"), lines
 
 
 def case_duplicate_report():
@@ -336,9 +335,9 @@ def case_duplicate_tolerance():
     second = queue(10, "kim")
     report = queue(10)
     saved = [save_entry(10, logged_at=stamp(NOW)) for _ in range(2)]
-    expected = " ".join(
-        [match_text("pending report", other["report_id"], 10, 10) for other in (first, second)]
-        + [match_text("saved entry", entry_id, 10, 10) for entry_id in saved])
+    expected = (f"LIKELY DUPLICATE: pending report ID {first['report_id']} (10 cases), "
+                f"ID {second['report_id']} (10 cases), saved entry ID {saved[0]} (10 cases), "
+                f"ID {saved[1]} (10 cases).")
     assert damage.duplicate_warning(report, now=NOW) == expected
 
     # The tolerance is read at call time; 1 case apart still counts with 0 percent.
@@ -359,11 +358,14 @@ def case_duplicate_tolerance():
 def case_duplicate_own():
     first = report_damage(4)
     second = report_damage(2, reason="torn")
-    expected = own_text(first["report_id"], 4, second["report_id"], 2)
+    expected = (match_text("pending report", first["report_id"], 4, 2) + " "
+                + own_text(first["report_id"], second["report_id"]))
     assert second.get("duplicate_warning") == expected, second
     assert all("duplicate_warning" not in report for report in pending_reports), pending_reports
     lines = panel()
-    assert len(lines) == 2 and all(line.endswith(" | " + expected) for line in lines), lines
+    assert len(lines) == 2, lines
+    for line, other in zip(lines, (second, first)):
+        assert line.endswith(f" | POSSIBLE DUPLICATE: ID {other['report_id']}"), lines
 
 
 def case_duplicate_other_place():
@@ -440,7 +442,8 @@ def case_duplicate_both_warnings():
     duplicate = match_text("saved entry", entry_id, 9, 9)
     assert result.get("warning") == warning_text(18, 12), result
     assert result.get("duplicate_warning") == duplicate, result
-    assert panel()[0].endswith(f" | WARNING: {warning_text(18, 12)} | {duplicate}"), panel()
+    assert panel()[0].endswith(f" | WARNING: {warning_text(18, 12)} | "
+                               f"LIKELY DUPLICATE: saved ID {entry_id}"), panel()
 
     pending_reports.clear()
     other = queue(3, "sam", location_code="A-1-1")
@@ -449,7 +452,8 @@ def case_duplicate_both_warnings():
     duplicate = match_text("pending report", other["report_id"], 3, 3)
     assert result.get("warning") == location, result
     assert result.get("duplicate_warning") == duplicate, result
-    assert panel()[1].endswith(f" | WARNING: {location} | {duplicate}"), panel()
+    assert panel()[1].endswith(
+        f" | WARNING: {location} | LIKELY DUPLICATE: ID {other['report_id']}"), panel()
 
 
 def case_duplicate_single():
@@ -460,9 +464,38 @@ def case_duplicate_single():
             panel())
 
 
+def case_duplicate_five_own():
+    # One part per level in every row, however many reports there are.
+    quantities = [10, 10, 2, 3, 4]
+    ids = [report_damage(cases, reason=f"box {number}")["report_id"]
+           for number, cases in enumerate(quantities)]
+    entry_id = save_entry(10, logged_at=stamp(datetime.now()))
+    a, b, c, d, e = ids
+    expected = [f"LIKELY DUPLICATE: ID {b}, saved ID {entry_id} | POSSIBLE DUPLICATE: ID {c}, {d}, {e}",
+                f"LIKELY DUPLICATE: ID {a}, saved ID {entry_id} | POSSIBLE DUPLICATE: ID {c}, {d}, {e}",
+                f"POSSIBLE DUPLICATE: ID {a}, {b}, {d}, {e}",
+                f"POSSIBLE DUPLICATE: ID {a}, {b}, {c}, {e}",
+                f"POSSIBLE DUPLICATE: ID {a}, {b}, {c}, {d}"]
+    lines = panel()
+    assert len(lines) == 5, lines
+    for line, ending in zip(lines, expected):
+        assert line.count("LIKELY DUPLICATE") <= 1 and line.count("POSSIBLE DUPLICATE") <= 1, line
+        assert line.endswith(" | " + ending), (line, ending)
+
+    assert damage.find_duplicates(pending_reports[0]) == {
+        "LIKELY": {"pending": [(b, 10, True)], "saved": [(entry_id, 10)]},
+        "POSSIBLE": {"pending": [(c, 2, True), (d, 3, True), (e, 4, True)], "saved": []}}
+    chat = damage.duplicate_warning(pending_reports[0])
+    assert chat == (f"LIKELY DUPLICATE: pending report ID {b} (10 cases), "
+                    f"saved entry ID {entry_id} (10 cases). "
+                    f"POSSIBLE DUPLICATE: pending report ID {c} (2 cases), ID {d} (3 cases), "
+                    f"ID {e} (4 cases). " + own_text(*ids)), chat
+
+
 DUPLICATE_CASES = [case_duplicate_tolerance, case_duplicate_own, case_duplicate_other_place,
                    case_duplicate_window, case_duplicate_removed, case_duplicate_both_warnings,
-                   case_duplicate_single, case_duplicate_own_saved]
+                   case_duplicate_single, case_duplicate_own_saved,
+                   case_duplicate_five_own]
 
 ID_CASES = [case_parallel_ids, case_create_waits_for_lock, case_duplicate_during_approve]
 
