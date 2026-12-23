@@ -1,9 +1,16 @@
+import itertools
+import threading
 from datetime import datetime
 
 import audit
 from db import run_query, sku_exists, location_exists, insert_damage, delete_damage
 
 pending_reports = []
+
+# Keeps "duplicate check, take an ID, add" and "find, remove" together.
+_lock = threading.Lock()
+# IDs are never reused while the process runs; they start at 1 after a restart.
+_report_ids = itertools.count(1)
 
 def location_warning(sku, location_code, damaged):
     """Text asking to check the location: the product has no inventory row there.
@@ -38,11 +45,12 @@ def stock_warning(sku, location_code):
 
 def pending_summary():
     """Text of the Pending panel. The warnings are computed on every call."""
-    if not pending_reports:
+    reports = list(pending_reports)  # a copy: a withdrawal must not shift the loop
+    if not reports:
         return "No pending reports."
     lines = []
-    for number, report in enumerate(pending_reports, start=1):
-        line = (f"{number}. {report['sku']} | {report['location_code']} | "
+    for report in reports:
+        line = (f"ID {report['report_id']} | {report['sku']} | {report['location_code']} | "
                 f"{report['damaged_cases']} cases | {report['damage_reason']} | "
                 f"{report['reported_by_role']}")
         warning = stock_warning(report["sku"], report["location_code"])
@@ -87,12 +95,34 @@ def create_damage_report(sku, location_code, damaged_cases, damage_reason, repor
             "damage_reason": damage_reason,
             "reported_by_role": reported_by
         }
-        if report not in pending_reports:
+        with _lock:
+            for queued in pending_reports:
+                # The ID is not part of the comparison: the queued report has one, the new one not yet.
+                if {key: value for key, value in queued.items() if key != "report_id"} == report:
+                    return queued
+            report["report_id"] = next(_report_ids)
             pending_reports.append(report)
-            if on_created is not None:
-                on_created(report)
-            return report
+        if on_created is not None:
+            on_created(report)
         return report
+
+
+def find_report(report_id):
+    """The pending report with this ID, or None."""
+    for report in list(pending_reports):
+        if report["report_id"] == report_id:
+            return report
+    return None
+
+
+def remove_report(report_id):
+    """Remove the pending report with this ID. True if there was one."""
+    with _lock:
+        for index, report in enumerate(pending_reports):
+            if report["report_id"] == report_id:
+                pending_reports.pop(index)
+                return True
+    return False
 
 
 def make_damage_tool(username):

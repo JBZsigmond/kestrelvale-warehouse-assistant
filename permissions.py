@@ -1,16 +1,27 @@
-"""Who may approve, reject or delete damage reports. Default: deny."""
+"""Who may approve, reject, withdraw or delete damage reports. Default: deny."""
 import threading
 
 import audit
 import damage
 import db
+from auth import ALLOWED_ROLES
 
 SUPERVISOR = "supervisor"
-ACTIONS = ("approve", "reject", "delete")
+ACTIONS = ("approve", "reject", "delete", "withdraw")
 
 # Approve/reject act on the first pending report. The lock keeps "read the reporter,
 # check, act" together, so another click cannot swap the first report in between.
+# Withdraw uses it too. Lock order: this one, then damage._lock, never the other way.
 _lock = threading.Lock()
+
+
+def _withdraw_refusal(role, username):
+    """Why this user may not withdraw anything at all, or None."""
+    if not username:
+        return "You are not logged in. Nothing was changed."
+    if role not in ALLOWED_ROLES:
+        return "Your role cannot withdraw reports. Nothing was changed."
+    return None
 
 
 def check_permission(action, role, username, report_reporter):
@@ -19,6 +30,13 @@ def check_permission(action, role, username, report_reporter):
         return False, "Unknown action. Nothing was changed."
     if not username:
         return False, "You are not logged in. Nothing was changed."
+    if action == "withdraw":
+        refusal = _withdraw_refusal(role, username)
+        if refusal:
+            return False, refusal
+        if role != SUPERVISOR and report_reporter != username:
+            return False, "You can only withdraw your own reports. Nothing was changed."
+        return True, "Allowed."
     if role != SUPERVISOR:
         return False, f"Only a supervisor can {action} reports. Nothing was changed."
     if action == "approve" and report_reporter == username:
@@ -83,6 +101,43 @@ def guarded_approve(username, role):
 
 def guarded_reject(username, role):
     return _guarded_first("reject", username, role, damage.reject_first)
+
+
+def guarded_withdraw(username, role, report_id, confirmed):
+    """Remove one pending report by its ID: staff only their own, a supervisor any."""
+    # gr.Number may give 5.0; log it as 5.
+    report_id = None if report_id is None else int(report_id)
+    with _lock:
+        report = None if report_id is None else damage.find_report(report_id)
+        sku = None if report is None else report["sku"]
+        details = None if report_id is None else f"report_id={report_id}"
+        outcome = "no_op"
+        refusal = _withdraw_refusal(role, username)
+        if refusal:
+            outcome, message = "denied", refusal
+        elif report_id is None:
+            message = "Enter a report ID."
+        elif report is None:
+            message = f"No pending report with ID {report_id}. Nothing was withdrawn."
+        else:
+            allowed, message = check_permission("withdraw", role, username,
+                                                report["reported_by_role"])
+            if not allowed:
+                outcome = "denied"
+            elif not confirmed:
+                message = "Tick the confirmation box first. Nothing was withdrawn."
+            elif damage.remove_report(report_id):
+                outcome = "success"
+                message = f"Report {report_id} withdrawn, nothing was written."
+                text = _report_text(report["sku"], report["location_code"],
+                                    report["damaged_cases"], report["reported_by_role"],
+                                    report["damage_reason"])
+                details = f"{details}; {text}"
+            else:  # not expected: everything that removes a report runs under _lock
+                message = f"No pending report with ID {report_id}. Nothing was withdrawn."
+        audit.log_event(username, "withdraw", outcome, target=sku,
+                        details=_with_message(details, message))
+        return message
 
 
 def guarded_delete(username, role, damage_id, confirmed):

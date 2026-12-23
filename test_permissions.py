@@ -2,11 +2,13 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import threading
 
 import audit
 import damage
 import db
 import fixtures
+import permissions
 from auth import create_user, get_role
 from fixtures import file_hash
 
@@ -21,6 +23,23 @@ audit.AUDIT_DB_PATH = os.path.join(audit_dir, "audit.db")
 original_db_path, fixture_dir = fixtures.setup_test_db()
 temp_db = db.DB_PATH  # the temporary fixture database
 from permissions import check_permission, guarded_approve, guarded_reject, guarded_delete
+from permissions import guarded_withdraw
+
+
+def queue_three(reporters=("anna", "sam", "anna")):
+    """A fresh queue of three different reports; returns their IDs."""
+    damage.pending_reports.clear()
+    return [damage.create_damage_report("KV-A-0001", "A-1-1", cases, "wet", reporter)["report_id"]
+            for cases, reporter in enumerate(reporters, start=1)]
+
+
+def queue_copy():
+    return [dict(report) for report in damage.pending_reports]
+
+
+def last_audit_row():
+    """(username, action, outcome, target, details) of the newest audit row."""
+    return audit.list_events(1)[0][2:]
 
 
 def row_snapshot(path, damage_id):
@@ -122,6 +141,89 @@ try:
     assert message == f"Entry {temp_id} deleted."
     assert row_snapshot(temp_db, temp_id)[0] is None
     print("test supervisor delete OK")
+
+    # --- withdraw ---
+    ids = queue_three()
+    before = queue_copy()
+    message = guarded_withdraw("sam", "staff", float(ids[1]), True)
+    assert message == f"Report {ids[1]} withdrawn, nothing was written.", message
+    assert queue_copy() == [before[0], before[2]], queue_copy()
+    assert last_audit_row() == (
+        "sam", "withdraw", "success", "KV-A-0001",
+        f"report_id={ids[1]}; sku=KV-A-0001; location=A-1-1; cases=2; reporter=sam; "
+        f"reason='wet'; {message}"), last_audit_row()
+    print("test staff withdraws own report from the middle OK")
+
+    ids = queue_three()
+    before = queue_copy()
+    message = guarded_withdraw("sam", "staff", ids[0], True)
+    assert message == "You can only withdraw your own reports. Nothing was changed.", message
+    assert queue_copy() == before
+    assert last_audit_row() == ("sam", "withdraw", "denied", "KV-A-0001",
+                                f"report_id={ids[0]}; {message}"), last_audit_row()
+    assert guarded_withdraw("sam", "staff", ids[0], False) == message  # permission before the tick
+    assert last_audit_row()[2] == "denied"
+    print("test staff cannot withdraw another user's report OK")
+
+    message = guarded_withdraw("boss", "supervisor", ids[2], True)
+    assert message == f"Report {ids[2]} withdrawn, nothing was written.", message
+    assert queue_copy() == before[:2]
+    assert last_audit_row()[:3] == ("boss", "withdraw", "success")
+    print("test supervisor withdraws another user's report OK")
+
+    ids = queue_three()
+    before = queue_copy()
+    no_name = "You are not logged in. Nothing was changed."
+    bad_role = "Your role cannot withdraw reports. Nothing was changed."
+    for username, role, expected in ((None, None, no_name), ("", "supervisor", no_name),
+                                     ("anna", None, bad_role), ("anna", "admin", bad_role),
+                                     ("anna", "Staff", bad_role)):
+        for report_id in (ids[0], None, 999999):
+            assert guarded_withdraw(username, role, report_id, True) == expected
+            assert last_audit_row()[2] == "denied"
+        assert check_permission("withdraw", role, username, "anna") == (False, expected)
+    assert queue_copy() == before
+    assert check_permission("withdraw", "staff", "anna", "anna") == (True, "Allowed.")
+    assert check_permission("withdraw", "staff", "anna", None)[0] is False
+    print("test withdraw without name or known role denied OK")
+
+    for role in ("staff", "supervisor"):
+        assert guarded_withdraw("anna", role, None, True) == "Enter a report ID."
+        assert last_audit_row() == ("anna", "withdraw", "no_op", None, "Enter a report ID.")
+        for unknown in (999999, 0, -1):
+            message = f"No pending report with ID {unknown}. Nothing was withdrawn."
+            assert guarded_withdraw("anna", role, unknown, True) == message
+            assert last_audit_row() == ("anna", "withdraw", "no_op", None,
+                                        f"report_id={unknown}; {message}")
+        message = guarded_withdraw("anna", role, ids[0], False)
+        assert message == "Tick the confirmation box first. Nothing was withdrawn.", message
+        assert last_audit_row()[2:4] == ("no_op", "KV-A-0001")
+    assert queue_copy() == before
+    print("test empty/unknown ID and missing tick change nothing OK")
+
+    ids = queue_three()
+    guarded_withdraw("sam", "staff", ids[1], True)
+    again = damage.create_damage_report("KV-A-0001", "A-1-1", 2, "wet", "sam")
+    waiting = [report["report_id"] for report in damage.pending_reports[:-1]]
+    assert len(damage.pending_reports) == 3
+    assert again["report_id"] not in [ids[1], *waiting], (again["report_id"], ids, waiting)
+    print("test new report after a withdrawal gets a new ID OK")
+
+    ids = queue_three()
+    before = queue_copy()
+    results = []
+    thread = threading.Thread(
+        target=lambda: results.append(guarded_withdraw("sam", "staff", ids[1], True)),
+        daemon=True)
+    with permissions._lock:
+        thread.start()
+        thread.join(timeout=0.5)
+        assert thread.is_alive(), "guarded_withdraw did not wait for permissions._lock"
+        assert queue_copy() == before and results == []
+    thread.join(timeout=10)
+    assert results == [f"Report {ids[1]} withdrawn, nothing was written."], results
+    assert queue_copy() == [before[0], before[2]]
+    print("test guarded_withdraw waits for permissions._lock OK")
 finally:
     damage.pending_reports.clear()
     fixtures.cleanup_test_db(original_db_path, fixture_dir)

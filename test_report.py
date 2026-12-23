@@ -3,6 +3,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import threading
 
 import audit
 import damage
@@ -124,15 +125,16 @@ def case_no_stock_at_location():
     expected = location_text(3, "A-1-1", RICE_AT_A11, "A-3-1 (12)")
     assert result["warning"] == expected, result
     assert "warning" not in pending_reports[0], list(pending_reports)
-    assert panel() == ["1. KV-A-0003 | A-1-1 | 3 cases | wet | anna | WARNING: "
-                       + expected], panel()
+    assert panel() == [f"ID {result['report_id']} | KV-A-0003 | A-1-1 | 3 cases | wet | anna"
+                       f" | WARNING: {expected}"], panel()
 
 
 def case_exactly_equal():
     save_entry(8)
     result = report_damage(4)
     assert "warning" not in result, result
-    assert panel() == ["1. KV-A-0003 | A-3-1 | 4 cases | wet | anna"], panel()
+    assert panel() == [f"ID {result['report_id']} | KV-A-0003 | A-3-1 | 4 cases | wet | anna"], (
+        panel())
 
 
 def case_one_more():
@@ -168,6 +170,7 @@ def case_duplicate_report():
     first = report_damage(13)
     second = report_damage(13)
     assert len(pending_reports) == 1, list(pending_reports)
+    assert first["report_id"] == second["report_id"] == pending_reports[0]["report_id"]
     assert first["warning"] == second["warning"] == warning_text(13, 12), (first, second)
 
 
@@ -234,6 +237,33 @@ def case_full_list_at_location():
     assert result.get("warning") == location_text(3, "A-1-1", here, "A-3-1 (15)"), result
 
 
+def case_parallel_ids():
+    threads = [threading.Thread(target=create_damage_report,
+                                args=("KV-A-0001", "A-1-1", cases, "wet", "anna"))
+               for cases in range(1, 21)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    ids = [report["report_id"] for report in pending_reports]
+    assert len(ids) == len(set(ids)) == 20, ids
+
+
+def case_create_waits_for_lock():
+    thread = threading.Thread(target=create_damage_report,
+                              args=("KV-A-0001", "A-1-1", 1, "wet", "anna"), daemon=True)
+    with damage._lock:
+        thread.start()
+        thread.join(timeout=0.5)
+        assert thread.is_alive(), "create_damage_report did not wait for damage._lock"
+        assert pending_reports == [], list(pending_reports)
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert len(pending_reports) == 1, list(pending_reports)
+
+
+ID_CASES = [case_parallel_ids, case_create_waits_for_lock]
+
 WARNING_CASES = [case_no_stock_at_location, case_exactly_equal, case_one_more,
                  case_several_saved_entries, case_other_location_or_product,
                  case_two_pending_reports, case_duplicate_report, case_approve_with_warning,
@@ -254,6 +284,15 @@ try:
             pending_reports.clear()
             fixtures.cleanup_test_db(original_path, temp_dir)
         print(f"test warning W{number} OK")
+    for case in ID_CASES:
+        original_path, temp_dir = fixtures.setup_test_db()
+        pending_reports.clear()
+        try:
+            case()
+        finally:
+            pending_reports.clear()
+            fixtures.cleanup_test_db(original_path, temp_dir)
+        print(f"test {case.__name__} OK")
 finally:
     audit.AUDIT_DB_PATH = original_audit_path
     shutil.rmtree(audit_dir, ignore_errors=True)

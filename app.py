@@ -18,7 +18,7 @@ import web_auth
 from auth import count_users, get_role, username_from_request
 from bot import ask_with_memory
 from db import list_damage
-from permissions import guarded_approve, guarded_delete, guarded_reject
+from permissions import guarded_approve, guarded_delete, guarded_reject, guarded_withdraw
 from retention import check_status
 
 
@@ -79,6 +79,12 @@ def reject_and_refresh(request: gr.Request):
     return message, damage.pending_summary()
 
 
+def withdraw_and_refresh(report_id, confirmed, request: gr.Request):
+    username, role = current_user(request)
+    message = guarded_withdraw(username, role, report_id, confirmed)
+    return message, damage.pending_summary(), False
+
+
 with gr.Blocks() as demo:
     gr.Markdown("# Kestrelvale Warehouse Assistant")
     with gr.Row():
@@ -93,9 +99,14 @@ with gr.Blocks() as demo:
         refresh_btn = gr.Button("Refresh")
         approve_btn = gr.Button("Approve first")
         reject_btn = gr.Button("Reject first")
+        report_id_input = gr.Number(label="Pending report ID to withdraw", precision=0)
+        withdraw_confirm = gr.Checkbox(label="I confirm the withdrawal")
+        withdraw_btn = gr.Button("Withdraw")
     refresh_btn.click(refresh, outputs=[pending_box])
     approve_btn.click(approve_and_refresh, outputs=[status_box, pending_box])
     reject_btn.click(reject_and_refresh, outputs=[status_box, pending_box])
+    withdraw_btn.click(withdraw_and_refresh, inputs=[report_id_input, withdraw_confirm],
+                       outputs=[status_box, pending_box, withdraw_confirm])
     with gr.Accordion("Saved entries / delete", open=False):
         saved_box = gr.Textbox(value=saved_summary(), lines=8,
                                interactive=False, label="Saved")
