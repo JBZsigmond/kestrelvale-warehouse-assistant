@@ -159,7 +159,7 @@ Both logs contain usernames and free text, so they are not kept forever:
 
 ## Settings
 
-Values that may differ per customer are in `config.py`: login lockout, session time limits, whether a supervisor is blocked from approving or deleting their own reports, the shutdown wait, number of backups kept, retention days and reminders, the chat model and its retries, the policy PDF and the RAG settings (chunk size, overlap, number of chunks, minimum score). The numbers in this README are the default values; they can be changed in `config.py`. Each value has a short comment there. The app and the terminal chat check the settings when they start and do not start if a value is invalid.
+Values that may differ per customer are in `config.py`: login lockout, session time limits, whether a supervisor is blocked from approving or deleting their own reports, the shutdown wait, number of backups kept, retention days and reminders, the time window and quantity tolerance of the duplicate warning, the chat model and its retries, the policy PDF and the RAG settings (chunk size, overlap, number of chunks, minimum score). The numbers in this README are the default values; they can be changed in `config.py`. Each value has a short comment there. The app and the terminal chat check the settings when they start and do not start if a value is invalid.
 
 ## Data & limitations
 

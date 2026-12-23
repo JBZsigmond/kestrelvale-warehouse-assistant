@@ -81,8 +81,9 @@ finally:
 # Stock warning: every case runs on a fresh fixture database and an empty queue.
 # Fixtures: KV-A-0003 has 12 cases at A-3-1 and none at A-1-1.
 
-def save_entry(cases, sku="KV-A-0003", location_code="A-3-1", logged_at="2026-03-09 10:00:00"):
-    db.insert_damage(logged_at, sku, location_code, cases, "crushed", "tester")
+def save_entry(cases, sku="KV-A-0003", location_code="A-3-1", logged_at="2026-03-09 10:00:00",
+               reporter="tester"):
+    db.insert_damage(logged_at, sku, location_code, cases, "crushed", reporter)
     return db.list_damage()[0][0]
 
 
@@ -386,6 +387,33 @@ def case_duplicate_window():
     assert damage.duplicate_warning(report, now=NOW + day + timedelta(microseconds=500000)) == expected
     assert damage.duplicate_warning(report, now=NOW + day + timedelta(seconds=1)) is None
 
+    # The window is read at call time.
+    original = config.DUPLICATE_WINDOW_HOURS
+    try:
+        config.DUPLICATE_WINDOW_HOURS = 2
+        hours = timedelta(hours=2)
+        assert damage.duplicate_warning(report, now=NOW + hours) == expected
+        assert damage.duplicate_warning(report, now=NOW + hours + timedelta(seconds=1)) is None
+    finally:
+        config.DUPLICATE_WINDOW_HOURS = original
+
+    # Without `now` the window ends at the local time, the clock logged_at is written with.
+    # (On a machine set to UTC the two clocks are the same, so this cannot tell them apart.)
+    db.delete_damage(entry_id)
+    edge = datetime.now() - day
+    save_entry(4, logged_at=stamp(edge - timedelta(minutes=1)))
+    assert damage.duplicate_warning(report) is None
+    entry_id = save_entry(4, logged_at=stamp(edge + timedelta(minutes=1)))
+    assert damage.duplicate_warning(report) == match_text("saved entry", entry_id, 4, 4)
+
+
+def case_duplicate_own_saved():
+    # A typo corrected after approval: the reporter's own saved entry counts like anyone's.
+    entry_id = save_entry(40, logged_at=stamp(NOW), reporter="anna")
+    report = queue(38)
+    expected = match_text("saved entry", entry_id, 40, 38)
+    assert damage.duplicate_warning(report, now=NOW) == expected
+
 
 def case_duplicate_removed():
     other = queue(4, "sam")
@@ -434,7 +462,7 @@ def case_duplicate_single():
 
 DUPLICATE_CASES = [case_duplicate_tolerance, case_duplicate_own, case_duplicate_other_place,
                    case_duplicate_window, case_duplicate_removed, case_duplicate_both_warnings,
-                   case_duplicate_single]
+                   case_duplicate_single, case_duplicate_own_saved]
 
 ID_CASES = [case_parallel_ids, case_create_waits_for_lock, case_duplicate_during_approve]
 
