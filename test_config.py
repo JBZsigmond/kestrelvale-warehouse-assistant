@@ -106,6 +106,15 @@ for bad in (0, 1, "False", "True", None):
     assert_flagged("BLOCK_OWN_REPORT_ACTIONS", BLOCK_OWN_REPORT_ACTIONS=bad)
 print("test BLOCK_OWN_REPORT_ACTIONS must be True or False OK")
 
+# --- duplicate warning: a window of whole hours > 0, a tolerance from 0 to 100 percent ---
+assert config.DUPLICATE_WINDOW_HOURS == 24 and config.DUPLICATE_TOLERANCE_PERCENT == 10
+assert "DUPLICATE_WINDOW_HOURS" in config._POSITIVE_INTS
+for good in (0, 100):
+    assert errors_with(DUPLICATE_TOLERANCE_PERCENT=good) == []
+for bad in (-1, 101, True, 10.0, "10", None):
+    assert_flagged("DUPLICATE_TOLERANCE_PERCENT", DUPLICATE_TOLERANCE_PERCENT=bad)
+print("test duplicate warning settings rules OK")
+
 assert config.validate() == []
 print("test all values restored after the checks OK")
 
@@ -113,6 +122,7 @@ print("test all values restored after the checks OK")
 CHECKED_NAMES = [
     "MAX_FAILED_LOGINS", "LOCKOUT_WINDOW_MINUTES", "IDLE_TIMEOUT_MINUTES", "ABSOLUTE_TIMEOUT_HOURS",
     "KEEP_BACKUPS", "SHUTDOWN_TIMEOUT_SECONDS", "BLOCK_OWN_REPORT_ACTIONS",
+    "DUPLICATE_WINDOW_HOURS", "DUPLICATE_TOLERANCE_PERCENT",
     "CHAT_RETENTION_DAYS", "AUDIT_RETENTION_DAYS", "OVERDUE_GRACE_DAYS", "BACKUP_REMINDER_DAYS",
     "CHAT_MODEL", "MAX_MESSAGES", "MAX_ATTEMPTS", "RETRY_WAIT_SECONDS",
     "POLICY_PDF_PATH", "EMBEDDING_MODEL", "CHUNK_SIZE", "CHUNK_OVERLAP", "TOP_K", "MIN_SCORE",

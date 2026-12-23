@@ -4,8 +4,10 @@ import shutil
 import sqlite3
 import tempfile
 import threading
+from datetime import datetime, timedelta
 
 import audit
+import config
 import damage
 import db
 import fixtures
@@ -79,8 +81,9 @@ finally:
 # Stock warning: every case runs on a fresh fixture database and an empty queue.
 # Fixtures: KV-A-0003 has 12 cases at A-3-1 and none at A-1-1.
 
-def save_entry(cases, sku="KV-A-0003", location_code="A-3-1"):
-    db.insert_damage("2026-03-09 10:00:00", sku, location_code, cases, "crushed", "tester")
+def save_entry(cases, sku="KV-A-0003", location_code="A-3-1", logged_at="2026-03-09 10:00:00"):
+    db.insert_damage(logged_at, sku, location_code, cases, "crushed", "tester")
+    return db.list_damage()[0][0]
 
 
 def report_damage(cases, location_code="A-3-1", reason="wet"):
@@ -117,6 +120,18 @@ def add_inventory(location_code, cases, sku="KV-A-0003"):
 
 def panel():
     return damage.pending_summary().split("\n")
+
+
+def own_text(older_id, older_cases, newer_id, newer_cases):
+    return (f"The same reporter has pending reports ID {older_id} ({older_cases} cases) and "
+            f"ID {newer_id} ({newer_cases} cases). If one corrects the other, "
+            f"withdraw the older one, ID {older_id}.")
+
+
+def match_text(source, entry_id, cases, reported):
+    if cases == reported:
+        return f"LIKELY DUPLICATE: {source} ID {entry_id} has the same quantity, {cases} cases."
+    return f"Possible duplicate: {source} ID {entry_id} has {cases} cases."
 
 
 def case_no_stock_at_location():
@@ -159,11 +174,13 @@ def case_other_location_or_product():
 
 
 def case_two_pending_reports():
-    report_damage(8, reason="wet")
-    report_damage(8, reason="torn")
+    first = report_damage(8, reason="wet")
+    second = report_damage(8, reason="torn")
     lines = panel()
     assert len(lines) == 2, lines
-    assert all(line.endswith(" | WARNING: " + warning_text(16, 12)) for line in lines), lines
+    ending = (" | WARNING: " + warning_text(16, 12) + " | LIKELY DUPLICATE: "
+              + own_text(first["report_id"], 8, second["report_id"], 8))
+    assert all(line.endswith(ending) for line in lines), lines
 
 
 def case_duplicate_report():
@@ -282,6 +299,143 @@ def case_duplicate_during_approve():
     assert again["report_id"] == waiting["report_id"], again
 
 
+# Possible duplicates. Saved entries get a time close to NOW, or the real time when the tool
+# or the panel (which use the current time) must see them.
+NOW = datetime(2026, 3, 9, 12, 0, 0)
+
+
+def stamp(moment):
+    return moment.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def queue(cases, reporter="anna", location_code="A-3-1", sku="KV-A-0003", reason="wet"):
+    return create_damage_report(sku, location_code, cases, reason, reporter)
+
+
+def case_duplicate_tolerance():
+    pairs = [(40, 40, True), (40, 36, True), (40, 44, True), (40, 35, False), (40, 45, False),
+             (8, 9, True), (8, 10, False)]
+    for existing, new, close in pairs:
+        pending_reports.clear()
+        other = queue(existing, "sam", reason="secret reason")
+        report = queue(new)
+        expected = match_text("pending report", other["report_id"], existing, new) if close else None
+        assert damage.duplicate_warning(report, now=NOW) == expected, (existing, new)
+
+        pending_reports.clear()
+        report = queue(new)
+        entry_id = save_entry(existing, logged_at=stamp(NOW - timedelta(hours=1)))
+        expected = match_text("saved entry", entry_id, existing, new) if close else None
+        assert damage.duplicate_warning(report, now=NOW) == expected, (existing, new)
+        db.delete_damage(entry_id)
+
+    # Every match is listed: pending reports first, then saved entries, each by ID.
+    pending_reports.clear()
+    first = queue(10, "sam")
+    second = queue(10, "kim")
+    report = queue(10)
+    saved = [save_entry(10, logged_at=stamp(NOW)) for _ in range(2)]
+    expected = " ".join(
+        [match_text("pending report", other["report_id"], 10, 10) for other in (first, second)]
+        + [match_text("saved entry", entry_id, 10, 10) for entry_id in saved])
+    assert damage.duplicate_warning(report, now=NOW) == expected
+
+    # The tolerance is read at call time; 1 case apart still counts with 0 percent.
+    original = config.DUPLICATE_TOLERANCE_PERCENT
+    try:
+        config.DUPLICATE_TOLERANCE_PERCENT = 0
+        for entry_id in saved:
+            db.delete_damage(entry_id)
+        for new_cases, close in ((11, True), (12, False)):
+            pending_reports.clear()
+            queue(10, "sam")
+            text = damage.duplicate_warning(queue(new_cases), now=NOW)
+            assert (text is not None) == close, (new_cases, text)
+    finally:
+        config.DUPLICATE_TOLERANCE_PERCENT = original
+
+
+def case_duplicate_own():
+    first = report_damage(4)
+    second = report_damage(2, reason="torn")
+    expected = own_text(first["report_id"], 4, second["report_id"], 2)
+    assert second.get("duplicate_warning") == expected, second
+    assert all("duplicate_warning" not in report for report in pending_reports), pending_reports
+    lines = panel()
+    assert len(lines) == 2 and all(line.endswith(" | " + expected) for line in lines), lines
+
+
+def case_duplicate_other_place():
+    now = stamp(datetime.now())
+    save_entry(4, location_code="A-1-1", logged_at=now)
+    save_entry(4, sku="KV-A-0001", logged_at=now)
+    for reporter in ("sam", "anna"):
+        queue(4, reporter, location_code="A-1-1")
+        queue(4, reporter, sku="KV-A-0001")
+    result = report_damage(4)
+    assert "duplicate_warning" not in result, result
+    assert "duplicate" not in panel()[-1].lower(), panel()
+
+
+def case_duplicate_window():
+    entry_id = save_entry(4, logged_at=stamp(NOW))
+    report = queue(4)
+    expected = match_text("saved entry", entry_id, 4, 4)
+    day = timedelta(hours=24)
+    assert damage.duplicate_warning(report, now=NOW + day) == expected
+    assert damage.duplicate_warning(report, now=NOW + day + timedelta(microseconds=500000)) == expected
+    assert damage.duplicate_warning(report, now=NOW + day + timedelta(seconds=1)) is None
+
+
+def case_duplicate_removed():
+    other = queue(4, "sam")
+    report = queue(4)
+    assert damage.duplicate_warning(report) is not None
+    assert damage.remove_report(other["report_id"])  # withdrawn
+    assert damage.duplicate_warning(report) is None
+
+    pending_reports.clear()
+    queue(4, "sam")
+    report = queue(4)
+    damage.reject_first()
+    assert damage.duplicate_warning(report) is None
+
+    entry_id = save_entry(4, logged_at=stamp(datetime.now()))
+    assert damage.duplicate_warning(report) is not None
+    damage.delete_entry(entry_id, True)
+    assert damage.duplicate_warning(report) is None
+
+
+def case_duplicate_both_warnings():
+    entry_id = save_entry(9, logged_at=stamp(datetime.now()))
+    result = report_damage(9)
+    duplicate = match_text("saved entry", entry_id, 9, 9)
+    assert result.get("warning") == warning_text(18, 12), result
+    assert result.get("duplicate_warning") == duplicate, result
+    assert panel()[0].endswith(f" | WARNING: {warning_text(18, 12)} | {duplicate}"), panel()
+
+    pending_reports.clear()
+    other = queue(3, "sam", location_code="A-1-1")
+    result = report_damage(3, "A-1-1")
+    location = location_text(6, "A-1-1", RICE_AT_A11, "A-3-1 (12)")
+    duplicate = match_text("pending report", other["report_id"], 3, 3)
+    assert result.get("warning") == location, result
+    assert result.get("duplicate_warning") == duplicate, result
+    assert panel()[1].endswith(f" | WARNING: {location} | {duplicate}"), panel()
+
+
+def case_duplicate_single():
+    for _ in range(2):  # the second time the identical report is not added again
+        result = report_damage(4)
+        assert "duplicate_warning" not in result, result
+        assert panel() == [f"ID {result['report_id']} | KV-A-0003 | A-3-1 | 4 cases | wet | anna"], (
+            panel())
+
+
+DUPLICATE_CASES = [case_duplicate_tolerance, case_duplicate_own, case_duplicate_other_place,
+                   case_duplicate_window, case_duplicate_removed, case_duplicate_both_warnings,
+                   case_duplicate_single]
+
 ID_CASES = [case_parallel_ids, case_create_waits_for_lock, case_duplicate_during_approve]
 
 WARNING_CASES = [case_no_stock_at_location, case_exactly_equal, case_one_more,
@@ -304,7 +458,7 @@ try:
             pending_reports.clear()
             fixtures.cleanup_test_db(original_path, temp_dir)
         print(f"test warning W{number} OK")
-    for case in ID_CASES:
+    for case in DUPLICATE_CASES + ID_CASES:
         original_path, temp_dir = fixtures.setup_test_db()
         pending_reports.clear()
         try:

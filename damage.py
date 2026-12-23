@@ -1,8 +1,9 @@
 import itertools
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import audit
+import config
 from db import run_query, sku_exists, location_exists, insert_damage, delete_damage
 
 pending_reports = []
@@ -32,7 +33,7 @@ def stock_warning(sku, location_code):
     Counts saved entries and all pending reports of this product at this location."""
     saved = run_query("SELECT COALESCE(SUM(damaged_cases), 0) FROM damage_log "
                       "WHERE sku = ? AND location_code = ?", (sku, location_code))[0][0]
-    pending = sum(report["damaged_cases"] for report in pending_reports
+    pending = sum(report["damaged_cases"] for report in list(pending_reports)
                   if report["sku"] == sku and report["location_code"] == location_code)
     stock = run_query("SELECT SUM(quantity_cases) FROM inventory "
                       "WHERE sku = ? AND location_code = ?", (sku, location_code))[0][0]
@@ -42,6 +43,52 @@ def stock_warning(sku, location_code):
         return None
     return (f"Check the stock at {location_code}: {saved + pending} damaged cases, "
             f"system stock {stock} cases.")
+
+def _is_close(first, second):
+    """At most 1 case apart, or within the tolerance of the larger number. Whole numbers only."""
+    difference = abs(first - second)
+    return (difference <= 1
+            or difference * 100 <= max(first, second) * config.DUPLICATE_TOLERANCE_PERCENT)
+
+def _match_text(source, entry_id, cases, reported_cases):
+    if cases == reported_cases:
+        return f"LIKELY DUPLICATE: {source} ID {entry_id} has the same quantity, {cases} cases."
+    return f"Possible duplicate: {source} ID {entry_id} has {cases} cases."
+
+def _same_reporter_text(report, other):
+    older, newer = sorted((report, other), key=lambda item: item["report_id"])
+    text = (f"The same reporter has pending reports ID {older['report_id']} "
+            f"({older['damaged_cases']} cases) and ID {newer['report_id']} "
+            f"({newer['damaged_cases']} cases). If one corrects the other, "
+            f"withdraw the older one, ID {older['report_id']}.")
+    if older["damaged_cases"] == newer["damaged_cases"]:
+        return "LIKELY DUPLICATE: " + text
+    return text
+
+def duplicate_warning(report, now=None):
+    """Text about possible duplicates of a pending report, or None. A warning only: nothing is blocked.
+    Same product and location: the reporter's other pending reports (any quantity), others' pending
+    reports and recently saved entries with a close quantity. No reason or other username in the text:
+    the model reads it."""
+    sku, location_code, cases = report["sku"], report["location_code"], report["damaged_cases"]
+    texts = []
+    for other in sorted(list(pending_reports), key=lambda item: item["report_id"]):
+        if (other["report_id"] == report["report_id"] or other["sku"] != sku
+                or other["location_code"] != location_code):
+            continue
+        if other["reported_by_role"] == report["reported_by_role"]:
+            texts.append(_same_reporter_text(report, other))
+        elif _is_close(cases, other["damaged_cases"]):
+            texts.append(_match_text("pending report", other["report_id"],
+                                     other["damaged_cases"], cases))
+    # logged_at is local time as text, "YYYY-MM-DD HH:MM:SS", so it compares in time order.
+    since = (now or datetime.now()) - timedelta(hours=config.DUPLICATE_WINDOW_HOURS)
+    saved = run_query("SELECT damage_id, damaged_cases FROM damage_log "
+                      "WHERE sku = ? AND location_code = ? AND logged_at >= ? ORDER BY damage_id",
+                      (sku, location_code, since.strftime("%Y-%m-%d %H:%M:%S")))
+    texts += [_match_text("saved entry", damage_id, saved_cases, cases)
+              for damage_id, saved_cases in saved if _is_close(cases, saved_cases)]
+    return " ".join(texts) or None
 
 def pending_summary():
     """Text of the Pending panel. The warnings are computed on every call."""
@@ -56,6 +103,9 @@ def pending_summary():
         warning = stock_warning(report["sku"], report["location_code"])
         if warning:
             line += f" | WARNING: {warning}"
+        duplicate = duplicate_warning(report)
+        if duplicate:
+            line += f" | {duplicate}"
         lines.append(line)
     return "\n".join(lines)
 
@@ -155,6 +205,8 @@ def make_damage_tool(username):
             If the result has a "warning" field, the report is still prepared and waiting for
             approval; always tell the user the whole warning. If it says to check the location,
             ask the user to check where the goods are.
+            If the result has a "duplicate_warning" field, the report is still prepared and waiting
+            for approval; always tell the user the whole duplicate warning, with its IDs.
         """
         print("prepare_damage_report TOOL CALLED:", sku, location_code, damaged_cases)
 
@@ -166,12 +218,12 @@ def make_damage_tool(username):
 
         result = create_damage_report(sku, location_code, damaged_cases, damage_reason, username,
                                       on_created=log_created)
-        if result["status"] == "pending_approval":
-            warning = stock_warning(result["sku"], result["location_code"])
-            if warning:
-                # A copy: the queued report must not change (duplicate check).
-                return {**result, "warning": warning}
-        return result
+        if result["status"] != "pending_approval":
+            return result
+        warnings = {"warning": stock_warning(result["sku"], result["location_code"]),
+                    "duplicate_warning": duplicate_warning(result)}
+        # A copy: the queued report must not change (duplicate check).
+        return {**result, **{key: text for key, text in warnings.items() if text}}
 
     return prepare_damage_report
 

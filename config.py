@@ -16,6 +16,8 @@ ABSOLUTE_TIMEOUT_HOURS = 12    # hours after login that end a session even if it
 
 # --- Damage reports ---
 BLOCK_OWN_REPORT_ACTIONS = True  # a supervisor may not approve or delete their own report; True or False
+DUPLICATE_WINDOW_HOURS = 24    # hours a saved entry is compared with a waiting report; whole number > 0
+DUPLICATE_TOLERANCE_PERCENT = 10  # quantities this close (or 1 case apart) look like a duplicate; 0 to 100
 
 # --- Server ---
 SHUTDOWN_TIMEOUT_SECONDS = 10  # seconds app.py waits for open connections after Ctrl+C; whole number > 0
@@ -46,11 +48,12 @@ MIN_SCORE = 0.65               # cosine similarity below this means "not found";
 _POSITIVE_INTS = ["MAX_FAILED_LOGINS", "LOCKOUT_WINDOW_MINUTES",
                   "IDLE_TIMEOUT_MINUTES", "ABSOLUTE_TIMEOUT_HOURS", "KEEP_BACKUPS",
                   "CHAT_RETENTION_DAYS", "AUDIT_RETENTION_DAYS", "BACKUP_REMINDER_DAYS",
-                  "MAX_MESSAGES", "MAX_ATTEMPTS", "CHUNK_SIZE", "TOP_K", "SHUTDOWN_TIMEOUT_SECONDS"]
+                  "MAX_MESSAGES", "MAX_ATTEMPTS", "CHUNK_SIZE", "TOP_K", "SHUTDOWN_TIMEOUT_SECONDS",
+                  "DUPLICATE_WINDOW_HOURS"]
 _NON_NEGATIVE_INTS = ["OVERDUE_GRACE_DAYS", "CHUNK_OVERLAP"]
 _TEXTS = ["CHAT_MODEL", "EMBEDDING_MODEL", "POLICY_PDF_PATH"]
 _BOOLS = ["BLOCK_OWN_REPORT_ACTIONS"]
-_OTHERS = ["MIN_SCORE", "RETRY_WAIT_SECONDS"]
+_OTHERS = ["MIN_SCORE", "RETRY_WAIT_SECONDS", "DUPLICATE_TOLERANCE_PERCENT"]
 _ALL_SETTINGS = _POSITIVE_INTS + _NON_NEGATIVE_INTS + _TEXTS + _BOOLS + _OTHERS
 _MISSING = object()  # marks a setting that is not defined (e.g. a misspelt name)
 
@@ -87,6 +90,10 @@ def validate():
     score = values["MIN_SCORE"]
     if "MIN_SCORE" in present and not (_is_number(score) and 0 < score < 1):
         errors.append(f"MIN_SCORE must be a number between 0 and 1 (now {score!r})")
+
+    percent = values["DUPLICATE_TOLERANCE_PERCENT"]
+    if "DUPLICATE_TOLERANCE_PERCENT" in present and not (_is_int(percent) and 0 <= percent <= 100):
+        errors.append(f"DUPLICATE_TOLERANCE_PERCENT must be a whole number from 0 to 100 (now {percent!r})")
 
     # Checks that combine two settings run only when both are present and whole numbers.
     size, overlap = values["CHUNK_SIZE"], values["CHUNK_OVERLAP"]
