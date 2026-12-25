@@ -22,6 +22,7 @@ from tools import check_stock, find_product
 BOT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bot.py")
 UNAVAILABLE = "The service is unavailable."
 NOTHING = "\n\n---\nNo damage report was created by this message."
+CLAIM = "The report is waiting for approval."
 
 logged = []
 results = []  # what the fake model got back from the tools
@@ -70,18 +71,22 @@ def block(cases, location="A-3-1", index=0):
             f"location {location}, {cases} cases.")
 
 
-def case_1_no_tool():
-    assert turn() == "Report created." + NOTHING
-    assert logged == [("question", "Report created." + NOTHING, "anna")], logged
+def case_1_claim_without_tool():
+    for answer in (CLAIM, "APPROVAL is pending.", "A supervisor must Approve it.",
+                   "A jelentés JÓVÁHAGYÁSRA vár.", "Jóváhagyásra elküldtem."):
+        assert turn(answer=answer) == answer + NOTHING, answer
+    assert logged[0] == ("question", CLAIM + NOTHING, "anna"), logged
 
 
-def case_2_only_find_product():
-    assert turn(("find_product", "pasta")) == "Report created." + NOTHING
+def case_2_claim_after_lookup():
+    for call in (("find_product", "pasta"), ("check_stock", "KV-A-0003")):
+        assert turn(call, answer=CLAIM) == CLAIM + NOTHING, call
 
 
-def case_3_other_questions():
-    for call in (("check_stock", "KV-A-0003"), ("search_policy", "returns")):
-        assert turn(call, answer="Answer.") == "Answer.", call
+def case_3_policy_answer():
+    answer = "Returns need the approval of a supervisor (Source 1)."
+    assert turn(("search_policy", "returns"), answer=answer) == answer
+    assert turn(("check_stock", "KV-A-0003"), ("search_policy", "returns"), answer=answer) == answer
 
 
 def case_4_report_with_both_warnings():
@@ -132,7 +137,8 @@ def case_8_two_reports():
 
 def case_9_rejected():
     missing = ("prepare_damage_report", "KV-A-0003", "A-3-1")
-    for calls in ((missing,), (("check_stock", "KV-A-0003"), missing)):
+    for calls in ((missing,), (("check_stock", "KV-A-0003"), missing),
+                  (("search_policy", "damage"), missing)):
         assert turn(*calls) == "Report created." + NOTHING, calls
     assert pending_reports == []
 
@@ -157,8 +163,8 @@ def case_11_warning_fails():
 
 
 def case_12_no_username():
-    assert turn(username=None) == "Report created."
-    assert turn(("find_product", "pasta"), username=None) == "Report created."
+    assert turn(answer=CLAIM, username=None) == CLAIM
+    assert turn(("find_product", "pasta"), answer=CLAIM, username=None) == CLAIM
     assert turn(answer="error", username=None) is None
 
 
@@ -218,18 +224,25 @@ def case_15_bot_wiring_report():
 
 
 def case_16_bot_wiring_claim_without_tool():
-    bot = load_bot(model(answer="The report is done."))
+    bot = load_bot(model(answer=CLAIM))
     reply = bot["ask_with_memory"]([], "question", "anna")
-    assert reply == "The report is done." + NOTHING, reply
+    assert reply == CLAIM + NOTHING, reply
     assert pending_reports == []
 
 
-CASES = [case_1_no_tool, case_2_only_find_product, case_3_other_questions,
+def case_17_small_talk():
+    for answer in ("Hello", "Thank you"):
+        for calls in ((), (("find_product", "pasta"),), (("check_stock", "KV-A-0003"),)):
+            assert turn(*calls, answer=answer) == answer, (answer, calls)
+
+
+CASES = [case_1_claim_without_tool, case_2_claim_after_lookup, case_3_policy_answer,
          case_4_report_with_both_warnings, case_5_failure_after_report,
          case_6_failure_without_report, case_7_identical_report_once, case_8_two_reports,
          case_9_rejected, case_10_rejected_and_created, case_11_warning_fails,
          case_12_no_username, case_13_model_result, case_14_wrapped_tools,
-         case_15_bot_wiring_report, case_16_bot_wiring_claim_without_tool]
+         case_15_bot_wiring_report, case_16_bot_wiring_claim_without_tool,
+         case_17_small_talk]
 
 audit_dir = tempfile.mkdtemp()
 original_audit_path = audit.AUDIT_DB_PATH

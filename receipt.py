@@ -9,8 +9,10 @@ import functools
 import config
 
 DAMAGE_TOOL = "prepare_damage_report"
-# A turn with no tool, or only with these, may still claim that a report was made.
-TOOLS_WITHOUT_ANSWER = {"find_product"}
+# A reply with one of these (any case) may claim that a report is waiting for approval.
+CLAIM_WORDS = ("approv", "jóváhagy")
+# After this tool those words are about the policies, not about a report.
+POLICY_TOOL = "search_policy"
 SECTION_SEPARATOR = "\n\n---\n"
 NO_REPORT_MESSAGE = "No damage report was created by this message."
 
@@ -34,11 +36,15 @@ class TurnRecorder:
 
         return recorded
 
-    def section(self):
-        """The text under the reply, or None."""
+    def section(self, answer):
+        """The text under the model's answer, or None."""
         if self.reports:
             return "\n\n".join(_report_block(self.reports[key]) for key in sorted(self.reports))
-        if DAMAGE_TOOL in self.called or self.called <= TOOLS_WITHOUT_ANSWER:
+        # The damage tool ran and left no report: it refused it, or failed.
+        if DAMAGE_TOOL in self.called:
+            return NO_REPORT_MESSAGE
+        claims = any(word in answer.casefold() for word in CLAIM_WORDS)
+        if claims and POLICY_TOOL not in self.called:
             return NO_REPORT_MESSAGE
         return None
 
@@ -75,7 +81,7 @@ def run_turn(history, question, username, make_tools, call_model, log, error_mes
         answer = error_message
     else:
         history.append({"role": "model", "parts": [{"text": answer}]})
-    section = recorder.section() if username else None
+    section = recorder.section(answer) if username else None
     reply = answer + SECTION_SEPARATOR + section if section else answer
     log(question, reply, username)
     return reply
