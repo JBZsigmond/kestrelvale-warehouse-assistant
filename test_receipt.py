@@ -1,4 +1,7 @@
-"""receipt.py: the damage report section under the reply. The model call is a fake: no API."""
+"""receipt.py: the damage report section under the reply. The model call is a fake: no API.
+The wiring in bot.py is tested with its own functions, taken from the source: importing bot
+would embed the policy PDF (API quota)."""
+import ast
 import inspect
 import os
 import shutil
@@ -7,13 +10,16 @@ import tempfile
 from datetime import datetime
 
 import audit
+import config
 import damage
 import db
 import fixtures
 import receipt
+import tools as tools_module
 from damage import pending_reports
 from tools import check_stock, find_product
 
+BOT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bot.py")
 UNAVAILABLE = "The service is unavailable."
 NOTHING = "\n\n---\nNo damage report was created by this message."
 
@@ -175,11 +181,55 @@ def case_14_wrapped_tools():
         assert inspect.signature(wrapped) == inspect.signature(tool)
 
 
+def load_bot(call_gemini):
+    """The real build_tools and ask_with_memory of bot.py (with its tool list and message),
+    compiled from the source. Only the model call, the log and search_policy are fakes."""
+    with open(BOT_PATH, encoding="utf-8") as file:
+        tree = ast.parse(file.read())
+    wanted = ["SERVICE_UNAVAILABLE_MESSAGE", "READ_ONLY_TOOLS", "build_tools", "ask_with_memory"]
+    found = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            names = [node.name]
+        elif isinstance(node, ast.Assign):
+            names = [target.id for target in node.targets if isinstance(target, ast.Name)]
+        else:
+            continue
+        found.update({name: node for name in names if name in wanted})
+    missing = [name for name in wanted if name not in found]
+    assert not missing, f"not found at module level in bot.py: {missing}"
+
+    namespace = {name: getattr(tools_module, name) for name in dir(tools_module)}
+    namespace.update(config=config, receipt=receipt, search_policy=search_policy,
+                     make_damage_tool=damage.make_damage_tool, call_gemini=call_gemini,
+                     log_interaction=lambda *entry: logged.append(entry))
+    module = ast.Module(body=[found[name] for name in wanted], type_ignores=[])
+    exec(compile(module, BOT_PATH, "exec"), namespace)
+    return namespace
+
+
+def case_15_bot_wiring_report():
+    bot = load_bot(model(report(2), answer="Done."))
+    reply = bot["ask_with_memory"]([], "question", "anna")
+    assert len(pending_reports) == 1, (pending_reports, results)
+    assert "No damage report was created" not in reply, reply
+    assert "is waiting for approval" in reply, reply
+    assert reply == "Done.\n\n---\n" + block(2), reply
+
+
+def case_16_bot_wiring_claim_without_tool():
+    bot = load_bot(model(answer="The report is done."))
+    reply = bot["ask_with_memory"]([], "question", "anna")
+    assert reply == "The report is done." + NOTHING, reply
+    assert pending_reports == []
+
+
 CASES = [case_1_no_tool, case_2_only_find_product, case_3_other_questions,
          case_4_report_with_both_warnings, case_5_failure_after_report,
          case_6_failure_without_report, case_7_identical_report_once, case_8_two_reports,
          case_9_rejected, case_10_rejected_and_created, case_11_warning_fails,
-         case_12_no_username, case_13_model_result, case_14_wrapped_tools]
+         case_12_no_username, case_13_model_result, case_14_wrapped_tools,
+         case_15_bot_wiring_report, case_16_bot_wiring_claim_without_tool]
 
 audit_dir = tempfile.mkdtemp()
 original_audit_path = audit.AUDIT_DB_PATH

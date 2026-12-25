@@ -64,7 +64,7 @@ Wave 1 runs from 08:00 to 11:30, Wave 2 from 12:00 to 15:00 (Source 21).
 
 ## Web interface (demo)
 
-- The interface contains a chat window and a collapsible "Pending approvals" panel.
+- The interface contains a chat window and a collapsible "Pending damage reports" panel.
 - The bot only prepares the entry. A human then approves or rejects it with the buttons provided.
 - Under the reply the code, not the model, writes what really happened to a damage report, based on the tools that ran. A waiting report is listed with its ID, SKU, location, cases and warnings (for an identical report sent again, the ID of the one already waiting). If there is none, `No damage report was created by this message.` is written when the report tool refused the report, or when the model used no tool or only the product search. The section is not part of the model's chat memory, and the model is told not to state IDs. If the service fails after a report was prepared, the section is shown under the error message and the turn is written to `chat_log.jsonl`.
 - A waiting report can be withdrawn, for example after a typo: the corrected report is a new one, so withdraw the wrong one, otherwise both can be approved. Every pending report has an ID, shown in the panel (`ID 7 | SKU | location | cases | reason | reporter`). Enter it, tick the confirmation box and click **Withdraw**; nothing is written to the database. IDs are not reused while the app runs and start at 1 again after a restart. An identical report is not added twice: the waiting one is kept with its ID. Other likely doubles get a duplicate warning (see above).
