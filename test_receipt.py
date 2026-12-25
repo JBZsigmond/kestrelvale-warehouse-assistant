@@ -1,0 +1,204 @@
+"""receipt.py: the damage report section under the reply. The model call is a fake: no API."""
+import inspect
+import os
+import shutil
+import sys
+import tempfile
+from datetime import datetime
+
+import audit
+import damage
+import db
+import fixtures
+import receipt
+from damage import pending_reports
+from tools import check_stock, find_product
+
+UNAVAILABLE = "The service is unavailable."
+NOTHING = "\n\n---\nNo damage report was created by this message."
+
+logged = []
+results = []  # what the fake model got back from the tools
+
+
+def search_policy(query: str) -> dict:
+    """Stands in for rag.search_policy (importing rag uses API quota)."""
+    return {"sources": []}
+
+
+def make_tools(username, on_report):
+    tools = [find_product, check_stock, search_policy]
+    if username:
+        tools.append(damage.make_damage_tool(username, on_report))
+    return tools
+
+
+def model(*calls, answer="Report created."):
+    """A fake model call: runs the tools in order, then returns the answer ("error": failure).
+    Like the real library, a tool that raises gives the model an error instead."""
+    def call_model(history, tools):
+        by_name = {tool.__name__: tool for tool in tools}
+        for name, *args in calls:
+            try:
+                results.append(by_name[name](*args))
+            except Exception as error:
+                results.append({"error": str(error)})
+        return answer
+
+    return call_model
+
+
+def report(cases, location="A-3-1", reason="wet"):
+    return ("prepare_damage_report", "KV-A-0003", location, cases, reason)
+
+
+def turn(*calls, answer="Report created.", history=None, username="anna"):
+    return receipt.run_turn(
+        [] if history is None else history, "question", username, make_tools,
+        model(*calls, answer=answer), lambda *entry: logged.append(entry), UNAVAILABLE)
+
+
+def block(cases, location="A-3-1", index=0):
+    report_id = pending_reports[index]["report_id"]
+    return (f"Damage report ID {report_id} is waiting for approval: SKU KV-A-0003, "
+            f"location {location}, {cases} cases.")
+
+
+def case_1_no_tool():
+    assert turn() == "Report created." + NOTHING
+    assert logged == [("question", "Report created." + NOTHING, "anna")], logged
+
+
+def case_2_only_find_product():
+    assert turn(("find_product", "pasta")) == "Report created." + NOTHING
+
+
+def case_3_other_questions():
+    for call in (("check_stock", "KV-A-0003"), ("search_policy", "returns")):
+        assert turn(call, answer="Answer.") == "Answer.", call
+
+
+def case_4_report_with_both_warnings():
+    db.insert_damage(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "KV-A-0003", "A-3-1", 9,
+                     "crushed", "sam")
+    entry_id = db.list_damage()[0][0]
+    history = []
+    reply = turn(report(9), answer="It is waiting.", history=history)
+    expected = ("It is waiting.\n\n---\n" + block(9) + "\n"
+                "WARNING: Check the stock at A-3-1: 18 damaged cases, system stock 12 cases.\n"
+                f"LIKELY DUPLICATE: saved entry ID {entry_id} (9 cases).")
+    assert reply == expected, reply
+    assert [item["parts"][0]["text"] for item in history] == ["question", "It is waiting."], history
+    assert logged == [("question", expected, "anna")], logged
+
+
+def case_5_failure_after_report():
+    history = [{"role": "user", "parts": [{"text": "hi"}]},
+               {"role": "model", "parts": [{"text": "hello"}]}]
+    before = list(history)
+    reply = turn(report(2), answer="error", history=history)
+    expected = UNAVAILABLE + "\n\n---\n" + block(2)
+    assert reply == expected, reply
+    assert history == before, history
+    assert logged == [("question", expected, "anna")], logged
+
+
+def case_6_failure_without_report():
+    history = []
+    for calls in ((), (("prepare_damage_report", "KV-A-0003"),)):
+        assert turn(*calls, answer="error", history=history) is None, calls
+    assert history == [] and logged == [], (history, logged)
+
+
+def case_7_identical_report_once():
+    first = turn(report(2), report(2))
+    assert len(pending_reports) == 1, pending_reports
+    assert first == "Report created.\n\n---\n" + block(2), first
+    assert turn(report(2)) == first
+
+
+def case_8_two_reports():
+    reply = turn(report(2), report(5, "A-1-1"))
+    first, second = reply.split("\n\n---\n")[1].split("\n\n")
+    assert first == block(2), first
+    assert second.startswith(block(5, "A-1-1", 1) + "\nWARNING: Check the location A-1-1"), second
+
+
+def case_9_rejected():
+    missing = ("prepare_damage_report", "KV-A-0003", "A-3-1")
+    for calls in ((missing,), (("check_stock", "KV-A-0003"), missing)):
+        assert turn(*calls) == "Report created." + NOTHING, calls
+    assert pending_reports == []
+
+
+def case_10_rejected_and_created():
+    reply = turn(("prepare_damage_report", "KV-A-0003"), report(2))
+    assert reply == "Report created.\n\n---\n" + block(2), reply
+
+
+def case_11_warning_fails():
+    def broken(sku, location_code):
+        raise RuntimeError("database is locked")
+
+    original = damage.stock_warning
+    damage.stock_warning = broken
+    try:
+        reply = turn(report(2))
+    finally:
+        damage.stock_warning = original
+    assert "error" in results[0], results
+    assert reply == "Report created.\n\n---\n" + block(2), reply
+
+
+def case_12_no_username():
+    assert turn(username=None) == "Report created."
+    assert turn(("find_product", "pasta"), username=None) == "Report created."
+    assert turn(answer="error", username=None) is None
+
+
+def case_13_model_result():
+    db.insert_damage(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "KV-A-0003", "A-3-1", 20,
+                     "crushed", "sam")
+    reply = turn(report(20))
+    assert "WARNING: " in reply and "DUPLICATE" in reply, reply
+    assert results == [{key: value for key, value in pending_reports[0].items()
+                        if key != "report_id"}], results
+
+
+def case_14_wrapped_tools():
+    recorder = receipt.TurnRecorder()
+    for tool in make_tools("anna", recorder.add_report):
+        wrapped = recorder.wrap(tool)
+        assert inspect.isfunction(wrapped)
+        assert wrapped.__name__ == tool.__name__
+        assert wrapped.__doc__ == tool.__doc__
+        assert inspect.signature(wrapped) == inspect.signature(tool)
+
+
+CASES = [case_1_no_tool, case_2_only_find_product, case_3_other_questions,
+         case_4_report_with_both_warnings, case_5_failure_after_report,
+         case_6_failure_without_report, case_7_identical_report_once, case_8_two_reports,
+         case_9_rejected, case_10_rejected_and_created, case_11_warning_fails,
+         case_12_no_username, case_13_model_result, case_14_wrapped_tools]
+
+audit_dir = tempfile.mkdtemp()
+original_audit_path = audit.AUDIT_DB_PATH
+audit.AUDIT_DB_PATH = os.path.join(audit_dir, "audit.db")
+try:
+    for case in CASES:
+        original_path, temp_dir = fixtures.setup_test_db()
+        pending_reports.clear()
+        logged.clear()
+        results.clear()
+        try:
+            case()
+        finally:
+            pending_reports.clear()
+            fixtures.cleanup_test_db(original_path, temp_dir)
+        print(f"test {case.__name__} OK")
+finally:
+    audit.AUDIT_DB_PATH = original_audit_path
+    shutil.rmtree(audit_dir, ignore_errors=True)
+
+assert "bot" not in sys.modules and "rag" not in sys.modules
+print("test neither bot nor rag was imported OK")

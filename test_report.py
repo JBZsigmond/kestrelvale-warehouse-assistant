@@ -88,7 +88,11 @@ def save_entry(cases, sku="KV-A-0003", location_code="A-3-1", logged_at="2026-03
 
 
 def report_damage(cases, location_code="A-3-1", reason="wet"):
-    return make_damage_tool("anna")("kv-a-0003", location_code.lower(), cases, reason)
+    """What the tool hands to the code: the report with its ID and warnings (the model gets less)."""
+    seen = []
+    result = make_damage_tool("anna", on_report=seen.append)(
+        "kv-a-0003", location_code.lower(), cases, reason)
+    return seen[-1] if seen else result
 
 
 def warning_text(damaged, stock, location_code="A-3-1"):

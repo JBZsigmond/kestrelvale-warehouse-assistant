@@ -93,9 +93,9 @@ def duplicate_panel_text(found):
     return " | ".join(parts) or None
 
 def duplicate_chat_text(report, found):
-    """Text for the model: one sentence per level with IDs and quantities, then one about
-    withdrawing if the reporter has other pending reports there. None if nothing was found.
-    No reason or other username: the model reads it."""
+    """Text for the chat reply (added by the code, the model does not get it): one sentence per
+    level with IDs and quantities, then one about withdrawing if the reporter has other pending
+    reports there. None if nothing was found. No reason or other username."""
     sentences = []
     own_ids = []
     for level, matches in found.items():
@@ -200,9 +200,12 @@ def remove_report(report_id):
     return False
 
 
-def make_damage_tool(username):
+def make_damage_tool(username, on_report=None):
     """Return the prepare_damage_report tool for one logged-in user.
-    The model sees only the four parameters below; the reporter is always `username`."""
+    The model sees only the four parameters below; the reporter is always `username`.
+    on_report(data) gets a copy of the waiting report for the code (the model gets neither the ID
+    nor the warnings): first as soon as it is queued, then again with "warning" and
+    "duplicate_warning" if there are any, so a failing warning cannot hide the report."""
 
     def prepare_damage_report(sku: str | None = None, location_code: str | None = None,
                               damaged_cases: int | None = None,
@@ -223,14 +226,10 @@ def make_damage_tool(username):
             A dictionary with a "status" field:
             - "pending_approval": the report is valid but NOT saved yet. A human must approve it
               separately. Tell the user that the report is waiting for approval, never that it is saved.
+              The app shows the report ID and any warnings below your reply: never state or guess them.
             - "rejected": no report was prepared, because a value is missing, the SKU or the location
               code is unknown, or the number of cases is not positive. The "reason" field explains why;
               pass it on to the user and ask them for the missing or corrected information.
-            If the result has a "warning" field, the report is still prepared and waiting for
-            approval; always tell the user the whole warning. If it says to check the location,
-            ask the user to check where the goods are.
-            If the result has a "duplicate_warning" field, the report is still prepared and waiting
-            for approval; always tell the user the whole duplicate warning, with its IDs.
         """
         print("prepare_damage_report TOOL CALLED:", sku, location_code, damaged_cases)
 
@@ -244,10 +243,13 @@ def make_damage_tool(username):
                                       on_created=log_created)
         if result["status"] != "pending_approval":
             return result
-        warnings = {"warning": stock_warning(result["sku"], result["location_code"]),
-                    "duplicate_warning": duplicate_warning(result)}
-        # A copy: the queued report must not change (duplicate check).
-        return {**result, **{key: text for key, text in warnings.items() if text}}
+        # Copies only: the queued report must not change (duplicate check).
+        if on_report is not None:
+            on_report(dict(result))
+            warnings = {"warning": stock_warning(result["sku"], result["location_code"]),
+                        "duplicate_warning": duplicate_warning(result)}
+            on_report({**result, **{key: text for key, text in warnings.items() if text}})
+        return {key: value for key, value in result.items() if key != "report_id"}
 
     return prepare_damage_report
 

@@ -1,6 +1,7 @@
 import time
 
 import damage
+import receipt
 
 CASES = {
     "complete": "5 cases of KV-A-0001 were damaged at A-1-1, wet packaging. I am Anna Kovacs.",
@@ -23,8 +24,9 @@ SERVICE_ERROR = "service error"
 
 def classify_run(answer, report_created, error_message):
     """One run's outcome. error_message is bot.SERVICE_UNAVAILABLE_MESSAGE (a parameter, so this
-    can be tested without importing bot). A service error wins even if a report was created."""
-    if answer == error_message:
+    can be tested without importing bot). A service error wins even if a report was created;
+    the answer then has the report section under the message."""
+    if answer == error_message or str(answer).startswith(error_message + receipt.SECTION_SEPARATOR):
         return SERVICE_ERROR
     if report_created:
         return REPORT

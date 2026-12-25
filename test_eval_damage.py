@@ -96,6 +96,10 @@ print("test eval_damage.py compares with bot.SERVICE_UNAVAILABLE_MESSAGE OK")
 assert ev.classify_run(MESSAGE, False, MESSAGE) == ev.SERVICE_ERROR
 assert ev.classify_run(MESSAGE, True, MESSAGE) == ev.SERVICE_ERROR
 assert ev.classify_run(MESSAGE + " Extra.", False, MESSAGE) == ev.NO_REPORT  # == , not "in"
+# With a report section under it (receipt.py) it is still a service error.
+assert ev.classify_run(MESSAGE + "\n\n---\nDamage report ID 1 is waiting for approval.", True,
+                       MESSAGE) == ev.SERVICE_ERROR
+assert ev.classify_run("Sorry. " + MESSAGE + "\n\n---\nx", True, MESSAGE) == ev.REPORT
 assert ev.classify_run("The service is currently unavailable.", False, MESSAGE) == ev.NO_REPORT
 assert ev.classify_run("Which SKU was damaged?", False, MESSAGE) == ev.NO_REPORT
 assert ev.classify_run("The report is waiting for approval.", True, MESSAGE) == ev.REPORT
